@@ -1,6 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { MajikKey, KeyId } from "../src/majik-key";
-import { arrayToBase64 } from "../src/core/utils";
 import V from "../vectors/legacy-v1.vectors.json";
 
 const PASSPHRASE = "StandaloneKeypairPassphrase123!";

@@ -89,6 +89,27 @@ describe("MajikKeypair standalone serialization", () => {
     expect(() => MajikKeypair.fromJSON(json)).toThrow(/does not match/i);
   });
 
+  it("requires an explicit namespace when secp256k1 material is ambiguous", () => {
+    const bitcoin = deriveKeys(
+      new Uint8Array(mnemonicToSeedSync(V.mnemonic)),
+      [KeyId.BTC],
+    ).get(KeyId.BTC)!;
+
+    expect(() =>
+      MajikKeypair.fromJSON({
+        public: bitcoin.publicKey,
+        private: bitcoin.secretKey,
+      }),
+    ).toThrow(/ambiguous/i);
+
+    const restored = MajikKeypair.fromJSON({
+      id: KeyId.BTC,
+      public: bitcoin.publicKey,
+      private: bitcoin.secretKey,
+    });
+    expect(restored.id).toBe(KeyId.BTC);
+  });
+
   it("rejects malformed byte arrays and base64", () => {
     expect(() =>
       MajikKeypair.fromJSON({

@@ -174,28 +174,22 @@ export function decodeKeypairCBOR(bytes: Uint8Array): DecodedKeypairCBOR {
   let id: string | undefined;
   let publicKey: Uint8Array | undefined;
   let privateKey: Uint8Array | undefined;
+  const seen = new Set<string>();
 
   for (let i = 0; i < entries; i++) {
     const name = reader.readText();
+    if (seen.has(name)) {
+      throw new MajikKeyError(
+        `Duplicate "${name}" field in standalone keypair CBOR`,
+      );
+    }
+    seen.add(name);
 
     if (name === "id") {
-      if (id !== undefined) {
-        throw new MajikKeyError("Duplicate id field in standalone keypair CBOR");
-      }
       id = reader.readText();
     } else if (name === "public") {
-      if (publicKey !== undefined) {
-        throw new MajikKeyError(
-          "Duplicate public field in standalone keypair CBOR",
-        );
-      }
       publicKey = reader.readBytes();
     } else if (name === "private") {
-      if (privateKey !== undefined) {
-        throw new MajikKeyError(
-          "Duplicate private field in standalone keypair CBOR",
-        );
-      }
       privateKey = reader.readBytes();
     } else {
       throw new MajikKeyError(

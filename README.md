@@ -854,6 +854,19 @@ localStorage.setItem('myKey', key.toString());       // persists the registry sh
 ```
 
 
+### 6. Server-side secret injection (Dangerous JSON)
+
+`toDangerousJSON()` / `fromDangerousJSON()` skip encryption entirely — no KDF, no AES-GCM, instant reconstruction. This exists for one narrow case: injecting a pre-unlocked signing key into a server process, not for anything that touches a database, log or the network. The export includes the raw secret of **every** stored key (a `secretKeys` map, plus the legacy fields).
+
+```typescript
+// At deploy time, generated once and stored in your secrets manager:
+const dangerousJson = unlockedKey.toDangerousJSON();
+
+// At server boot:
+const serverKey = MajikKey.fromDangerousJSON(process.env.MAJIK_SIGNING_KEY!);
+// serverKey is already unlocked — no passphrase needed, no KDF cost.
+```
+
 ### 7. Standalone keypair portability
 
 ```typescript
@@ -867,19 +880,6 @@ await destination.addKeypair(standalone, destinationPassphrase);
 ```
 
 All standalone exports contain unencrypted private key bytes. Export only while the account is unlocked and protect the resulting JSON/CBOR as a secret.
-
-### 6. Server-side secret injection (Dangerous JSON)
-
-`toDangerousJSON()` / `fromDangerousJSON()` skip encryption entirely — no KDF, no AES-GCM, instant reconstruction. This exists for one narrow case: injecting a pre-unlocked signing key into a server process, not for anything that touches a database, log or the network. The export includes the raw secret of **every** stored key (a `secretKeys` map, plus the legacy fields).
-
-```typescript
-// At deploy time, generated once and stored in your secrets manager:
-const dangerousJson = unlockedKey.toDangerousJSON();
-
-// At server boot:
-const serverKey = MajikKey.fromDangerousJSON(process.env.MAJIK_SIGNING_KEY!);
-// serverKey is already unlocked — no passphrase needed, no KDF cost.
-```
 
 ### 7. Experimental Web3 usage
 

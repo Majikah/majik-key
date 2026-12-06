@@ -119,8 +119,10 @@ export class MajikKeypair {
 
   /** Reconstructs a standalone keypair from its CBOR representation. */
   static fromCBOR(input: Uint8Array | ArrayBuffer): MajikKeypair {
+    let bytes: Uint8Array | undefined;
+    let decoded: ReturnType<typeof decodeKeypairCBOR> | undefined;
     try {
-      const bytes =
+      bytes =
         input instanceof Uint8Array
           ? input.slice()
           : input instanceof ArrayBuffer
@@ -131,12 +133,17 @@ export class MajikKeypair {
           "MajikKeypair.fromCBOR() requires a Uint8Array or ArrayBuffer",
         );
       }
-      return MajikKeypair._fromValidated(
-        validateKeypairInput(decodeKeypairCBOR(bytes)),
-      );
+      decoded = decodeKeypairCBOR(bytes);
+      return MajikKeypair._fromValidated(validateKeypairInput(decoded));
     } catch (error) {
       if (error instanceof MajikKeyError) throw error;
       throw new MajikKeyError("Failed to parse standalone MajikKeypair CBOR", error);
+    } finally {
+      // This copy of the encoded input and the decoder's byte strings are
+      // parser-owned and can be wiped without mutating the caller's buffer.
+      bytes?.fill(0);
+      decoded?.public.fill(0);
+      decoded?.private.fill(0);
     }
   }
 
@@ -151,14 +158,21 @@ export class MajikKeypair {
   private static _fromValidated(
     material: ValidatedKeypairMaterial,
   ): MajikKeypair {
-    const publicKey = material.publicKey.slice();
-    const privateKey = material.privateKey.slice();
-    return new MajikKeypair(
-      material.id,
-      () => publicKey,
-      () => privateKey,
-      () => true,
-    );
+    try {
+      const publicKey = material.publicKey.slice();
+      const privateKey = material.privateKey.slice();
+      return new MajikKeypair(
+        material.id,
+        () => publicKey,
+        () => privateKey,
+        () => true,
+      );
+    } finally {
+      // The validator's intermediate buffers are no longer needed after the
+      // standalone instance takes its own copies.
+      material.publicKey.fill(0);
+      material.privateKey.fill(0);
+    }
   }
 }
 
