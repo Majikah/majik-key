@@ -1,14 +1,39 @@
 /**
- * keypair-handle.ts — the object returned by MajikKey.getKeypair(id).
+ * keypair-handle.ts — live account-backed handles and standalone keypairs.
  *
- * It reads LIVE through accessor closures instead of copying key bytes, so a
- * handle obtained before lock() can never expose stale (zeroized) material or
- * keep secrets alive: after lock(), `.private` throws and `.public` still works.
+ * Account-backed handles read through accessor closures so a handle obtained
+ * before lock() cannot expose stale or zeroized secret material. Standalone
+ * instances are created only through strict JSON/CBOR validation.
  */
 import type { KeyFamily, KeyId } from "./key-id.js";
 import { KEY_ALGORITHMS } from "./registry.js";
 import type { KeyPurpose, KeyStatus } from "./types.js";
 import { arrayToBase64 } from "../utils.js";
+import { MajikKeyError } from "../error.js";
+import { validateKeypairInput } from "./keypair-validator.js";
+import type { ValidatedKeypairMaterial } from "./keypair-validator.js";
+import { encodeKeypairCBOR, decodeKeypairCBOR } from "./keypair-cbor.js";
+import type {
+  MajikKeypairBase64JSON,
+  MajikKeypairJSON,
+  MajikKeypairJSONInput,
+} from "./keypair-types.js";
+
+export type {
+  MajikKeypairBase64JSON,
+  MajikKeypairBytesInput,
+  MajikKeypairJSON,
+  MajikKeypairJSONInput,
+} from "./keypair-types.js";
+
+export type MajikKeypairInput =
+  | MajikKeypair
+  | MajikKeypairJSON
+  | MajikKeypairBase64JSON
+  | MajikKeypairJSONInput
+  | string
+  | Uint8Array
+  | ArrayBuffer;
 
 export class MajikKeypair {
   constructor(
@@ -45,6 +70,96 @@ export class MajikKeypair {
   get private(): Uint8Array {
     return this.readPrivate();
   }
+
+  /**
+   * Exports the standalone public/private pair as JSON-compatible byte arrays.
+   * ⚠️ The returned object contains unencrypted private key material.
+   */
+  toJSON(): MajikKeypairJSON {
+    this._assertUnlockedForExport();
+    return {
+      id: this.id,
+      public: Array.from(this.public),
+      private: Array.from(this.private),
+    };
+  }
+
+  /**
+   * Exports the standalone public/private pair as base64-encoded JSON.
+   * ⚠️ The returned object contains unencrypted private key material.
+   */
+  toJSONBase64(): MajikKeypairBase64JSON {
+    this._assertUnlockedForExport();
+    return {
+      id: this.id,
+      public: arrayToBase64(this.public),
+      private: arrayToBase64(this.private),
+    };
+  }
+
+  /**
+   * Exports the standalone public/private pair as deterministic CBOR bytes.
+   * ⚠️ The returned bytes contain unencrypted private key material.
+   */
+  toCBOR(): Uint8Array {
+    this._assertUnlockedForExport();
+    return encodeKeypairCBOR(this.id, this.public, this.private);
+  }
+
+  /** Reconstructs a standalone keypair from byte-array or base64 JSON. */
+  static fromJSON(input: MajikKeypairJSONInput | string): MajikKeypair {
+    try {
+      const parsed = typeof input === "string" ? JSON.parse(input) : input;
+      return MajikKeypair._fromValidated(validateKeypairInput(parsed));
+    } catch (error) {
+      if (error instanceof MajikKeyError) throw error;
+      throw new MajikKeyError("Failed to parse standalone MajikKeypair JSON", error);
+    }
+  }
+
+  /** Reconstructs a standalone keypair from its CBOR representation. */
+  static fromCBOR(input: Uint8Array | ArrayBuffer): MajikKeypair {
+    try {
+      const bytes =
+        input instanceof Uint8Array
+          ? input.slice()
+          : input instanceof ArrayBuffer
+            ? new Uint8Array(input.slice(0))
+            : undefined;
+      if (!bytes) {
+        throw new MajikKeyError(
+          "MajikKeypair.fromCBOR() requires a Uint8Array or ArrayBuffer",
+        );
+      }
+      return MajikKeypair._fromValidated(
+        validateKeypairInput(decodeKeypairCBOR(bytes)),
+      );
+    } catch (error) {
+      if (error instanceof MajikKeyError) throw error;
+      throw new MajikKeyError("Failed to parse standalone MajikKeypair CBOR", error);
+    }
+  }
+
+  private _assertUnlockedForExport(): void {
+    if (!this.isUnlocked) {
+      throw new MajikKeyError(
+        "Cannot export a locked MajikKeypair. Unlock the owning MajikKey first.",
+      );
+    }
+  }
+
+  private static _fromValidated(
+    material: ValidatedKeypairMaterial,
+  ): MajikKeypair {
+    const publicKey = material.publicKey.slice();
+    const privateKey = material.privateKey.slice();
+    return new MajikKeypair(
+      material.id,
+      () => publicKey,
+      () => privateKey,
+      () => true,
+    );
+  }
 }
 
 export interface KeyInfo {
@@ -56,7 +171,6 @@ export interface KeyInfo {
   /** Undefined for derived views while locked. */
   publicKeyBase64?: string;
 }
-
 
 Object.freeze(MajikKeypair);
 Object.freeze(MajikKeypair.prototype);

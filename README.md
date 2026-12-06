@@ -650,6 +650,7 @@ npm install @solana/kit         # Solana signer/address objects
 | `updatePassphrase()` | `currentPass`, `newPass`        | `Promise<this>`    | Re-encrypts **every** stored key under a new passphrase and salt (and moves to Argon2id if needed). Atomic.                           |
 | `migrate()`          | `passphrase`                    | `Promise<this>`    | Upgrades the KDF from PBKDF2 to Argon2id for every stored key. No-op if already on Argon2id. Does **not** add keys — use `addKeys()`. |
 | `addKeys()`          | `ids`, `mnemonic`, `passphrase` | `Promise<KeyId[]>` | Adds missing keys. Requires the mnemonic **and** the passphrase. Returns the ids actually added.                                      |
+| `addKeypair()` | `keypairOrJSONOrCBOR`, `passphrase` | `Promise<KeyId>` | Adds one validated standalone keypair, encrypting it with the destination account vault. Preserves the account lock state. |
 | `updateLabel()`      | `newLabel`                      | `this`             | Updates the human-readable account label.                                                                                             |
 
 ### Instance methods — key registry
@@ -663,6 +664,33 @@ npm install @solana/kit         # Solana signer/address objects
 | `getPublicKey(id)`            | `Uint8Array`   | Public key bytes. Works while locked (derived views like `web3:sol` need an unlocked account).                      |
 | `getPrivateKey(id)`           | `Uint8Array`   | Secret key bytes. Throws if locked or absent.                                                                       |
 | `getKeypair(id)`              | `MajikKeypair` | Live handle: `.public`, `.publicBase64`, `.private`, `.algorithm`, `.family`, `.purpose`, `.status`, `.isUnlocked`. |
+
+### Standalone keypairs
+
+A keypair can be exported independently of its parent account and reconstructed as a standalone `MajikKeypair`. This is useful when an application needs only one algorithm (for example, ML-DSA-87) rather than the complete MajikKey account bundle.
+
+```typescript
+import { MajikKey, MajikKeypair, KeyId } from "@majikah/majik-key";
+
+const keypair = key.getKeypair(KeyId.ML_DSA_87);
+
+// All three exports contain unencrypted private key material.
+const byteArrayJSON = keypair.toJSON();
+const base64JSON = keypair.toJSONBase64();
+const cbor = keypair.toCBOR();
+
+// Reconstruct without the original MajikKey account.
+const standalone = MajikKeypair.fromCBOR(cbor);
+
+// Import into another account using the destination account's passphrase.
+await destination.addKeypair(standalone, destinationPassphrase);
+```
+
+`toJSON()` uses byte arrays, `toJSONBase64()` uses base64 strings, and `toCBOR()` returns deterministic binary CBOR. `fromJSON()` accepts either JSON representation; `fromCBOR()` accepts a `Uint8Array` or `ArrayBuffer`.
+
+The namespace may be omitted during import only when the public/private pair identifies exactly one supported algorithm. Ambiguous pairs (for example, Bitcoin versus Ethereum secp256k1 keys) must include an explicit `id`. Every import checks that the supplied public key is actually derived from the supplied private key.
+
+**Security:** standalone exports contain plaintext private key material. Export methods throw while the owning account is locked. Keep exports out of logs, telemetry and unencrypted storage.
 
 ### Export & integration methods
 
@@ -824,6 +852,21 @@ if (!key.isCoreComplete) {
 await key.addKeys([KeyId.ETH], mnemonic, passphrase);
 localStorage.setItem('myKey', key.toString());       // persists the registry shape
 ```
+
+
+### 7. Standalone keypair portability
+
+```typescript
+import { MajikKey, MajikKeypair, KeyId } from "@majikah/majik-key";
+
+const exported = key.getKeypair(KeyId.ML_DSA_87).toJSONBase64();
+const standalone = MajikKeypair.fromJSON(exported);
+
+// Only the destination account is needed for import.
+await destination.addKeypair(standalone, destinationPassphrase);
+```
+
+All standalone exports contain unencrypted private key bytes. Export only while the account is unlocked and protect the resulting JSON/CBOR as a secret.
 
 ### 6. Server-side secret injection (Dangerous JSON)
 

@@ -103,10 +103,12 @@ import {
 import { deriveKeys } from "./core/keys/key-impls.js";
 import { KeyStore, KeySlot } from "./core/keys/key-store.js";
 import { KeyInfo, MajikKeypair } from "./core/keys/keypair-handle.js";
+import type { MajikKeypairInput } from "./core/keys/keypair-handle.js";
 
 export { KeyId, KeyFamily, CORE_KEYS } from "./core/keys/key-id.js";
 export { MajikKeypair } from "./core/keys/keypair-handle.js";
 export type { KeyInfo } from "./core/keys/keypair-handle.js";
+export type { MajikKeypairInput } from "./core/keys/keypair-handle.js";
 
 const secureFill = Uint8Array.prototype.fill;
 
@@ -965,6 +967,112 @@ export class MajikKey {
     } catch (err) {
       if (err instanceof MajikKeyError) throw err;
       throw new MajikKeyError("Failed to add keys", err);
+    }
+  }
+
+
+  /**
+   * Import one validated standalone keypair into this account.
+   *
+   * The destination passphrase is required to seal the imported private key
+   * under the account's existing Argon2id vault key. The account's current
+   * lock state is preserved.
+   *
+   * Accepts a MajikKeypair instance, byte-array/base64 JSON object, JSON
+   * string, or CBOR Uint8Array/ArrayBuffer.
+   *
+   * @returns the namespace id that was added
+   */
+  async addKeypair(
+    input: MajikKeypairInput,
+    passphrase: string,
+  ): Promise<KeyId> {
+    let imported: MajikKeypair | undefined;
+    let privateKey: Uint8Array | undefined;
+    let salt: Uint8Array | undefined;
+    let aesKey: Uint8Array | undefined;
+
+    try {
+      if (input instanceof MajikKeypair) {
+        // Always take a detached, validated copy. Never wipe caller-owned memory.
+        imported = MajikKeypair.fromJSON(input.toJSON());
+      } else if (input instanceof Uint8Array || input instanceof ArrayBuffer) {
+        imported = MajikKeypair.fromCBOR(input);
+      } else {
+        imported = MajikKeypair.fromJSON(input);
+      }
+
+      const id = imported.id;
+      const definition = getAlgorithm(id);
+      if (!definition || definition.kind !== "stored") {
+        throw new MajikKeyError(
+          `"${id}" is a derived view and cannot be added as an independent stored keypair.`,
+        );
+      }
+      if (!enableableKeyIds().includes(id)) {
+        throw new MajikKeyError(
+          `"${id}" is not an enabled keypair namespace in this version.`,
+        );
+      }
+      if (this._store.has(id)) {
+        throw new MajikKeyError(`"${id}" already exists on this account`);
+      }
+      if (!this.isArgon2id) {
+        throw new MajikKeyError(
+          "Account is on the legacy KDF. Call migrate(passphrase) before addKeypair().",
+        );
+      }
+
+      MajikKeyValidator.validatePassphrase(passphrase);
+      privateKey = imported.private.slice();
+      const publicKey = imported.public.slice();
+      salt = new Uint8Array(base64ToArrayBuffer(this._salt));
+      aesKey = await MajikKey._deriveVaultKey(
+        passphrase,
+        salt,
+        KDF_VERSION.ARGON2ID,
+      );
+
+      const x25519Slot = this._store.slot(KeyId.X25519);
+      if (!x25519Slot?.encryptedSecretKey) {
+        throw new MajikKeyError(
+          "Account has no encrypted X25519 key to verify the passphrase against",
+        );
+      }
+
+      const verifiedSecret = KeyStore.open(
+        aesKey,
+        x25519Slot.encryptedSecretKey,
+        "classic:x25519 secret key",
+      );
+      secureFill.call(verifiedSecret, 0);
+
+      const slot: KeySlot = {
+        id,
+        publicKey,
+        encryptedSecretKey: KeyStore.seal(aesKey, privateKey),
+        derivation: definition.derivation,
+        createdAt: new Date().toISOString(),
+      };
+
+      // Match the store's current state: locked stores receive only ciphertext.
+      if (this.isUnlocked) slot.secretKey = privateKey.slice();
+      this._store.add(slot);
+      return id;
+    } catch (err) {
+      if (err instanceof MajikKeyError) throw err;
+      throw new MajikKeyError("Failed to add standalone keypair", err);
+    } finally {
+      if (privateKey) secureFill.call(privateKey, 0);
+      if (salt) secureFill.call(salt, 0);
+      if (aesKey) secureFill.call(aesKey, 0);
+      if (imported) {
+        try {
+          secureFill.call(imported.private, 0);
+        } catch {
+          // The imported instance is an internal detached copy.
+        }
+      }
     }
   }
 
