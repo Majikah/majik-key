@@ -20,3 +20,8 @@ export * from "./core/keys/registry.js";
 export * from "./core/crypto/wordlist.js";
 export * from "./core/crypto/constants.js";
 export * from "./core/crypto/crypto-provider.js";
+
+export { MajikKeyMJKKEY } from "./majik-key-mjkkey.js";
+export type { MJKKEYFileLike } from "./core/mjkkey/types.js";
+export * from "./core/mjkkey/constants.js";
+export type * from "./core/mjkkey/types.js";

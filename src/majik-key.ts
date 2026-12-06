@@ -104,6 +104,8 @@ import { deriveKeys } from "./core/keys/key-impls.js";
 import { KeyStore, KeySlot } from "./core/keys/key-store.js";
 import { KeyInfo, MajikKeypair } from "./core/keys/keypair-handle.js";
 import type { MajikKeypairInput } from "./core/keys/keypair-handle.js";
+import { MajikKeyMJKKEY } from "./majik-key-mjkkey.js";
+import type { MJKKEYFileLike } from "./core/mjkkey/types.js";
 
 export { KeyId, KeyFamily, CORE_KEYS } from "./core/keys/key-id.js";
 export { MajikKeypair } from "./core/keys/keypair-handle.js";
@@ -658,6 +660,17 @@ export class MajikKey {
       if (err instanceof MajikKeyError) throw err;
       throw new MajikKeyError("Failed to parse MajikKey from JSON", err);
     }
+  }
+
+  /**
+   * Parse a complete .mjkkey binary artifact into a locked MajikKey.
+   *
+   * File parsing never unlocks the account. Call unlock(passphrase) explicitly
+   * before using private-key operations.
+   */
+  static async fromMJKKEY(input: MJKKEYFileLike): Promise<MajikKey> {
+    const artifact = await MajikKeyMJKKEY.from(input);
+    return MajikKey.fromJSON(artifact.toJSON());
   }
 
   private static _validateRegistryJSON(j: any) {
@@ -1263,6 +1276,28 @@ export class MajikKey {
       keys: this._store.toEntries(),
       ...(legacy ? this._store.toLegacyJSON() : {}),
     } as MajikKeyJSON;
+  }
+
+  /**
+   * Export this account as a self-contained .mjkkey Blob.
+   *
+   * Security invariant: lock() is always called before any serialization.
+   * Exported secret-key material is limited to its existing AES-GCM ciphertext.
+   */
+  toMJKKEY(): Blob {
+    this.lock();
+    return MajikKeyMJKKEY.fromJSON(this.toJSON({ legacy: false })).toBlob();
+  }
+
+  /**
+   * Export the complete .mjkkey container as raw bytes.
+   *
+   * This method has the same mandatory lock-before-serialization behavior as
+   * toMJKKEY().
+   */
+  toMJKKEYBytes(): Uint8Array {
+    this.lock();
+    return MajikKeyMJKKEY.fromJSON(this.toJSON({ legacy: false })).toBytes();
   }
 
   toString(pretty = false): string {
