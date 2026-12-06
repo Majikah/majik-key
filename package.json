@@ -96,31 +96,31 @@
   "dependencies": {
     "@majikah/majik-contact": "^0.2.0",
     "@noble/curves": "^2.4.0",
-    "@noble/hashes": "^2.4.0",
+    "@noble/hashes": "^2.5.0",
     "@noble/post-quantum": "^0.7.1",
     "@scure/bip32": "^2.4.0",
     "@scure/bip39": "^2.4.0",
     "@stablelib/aes": "^2.0.1",
-    "@stablelib/ed25519": "^2.1.0",
+    "@stablelib/ed25519": "^2.1.2",
     "@stablelib/gcm": "^2.0.1",
-    "@stablelib/pbkdf2": "^2.0.1",
-    "@stablelib/sha256": "^2.0.1",
+    "@stablelib/pbkdf2": "^2.0.3",
+    "@stablelib/sha256": "^2.0.3",
     "@stablelib/x25519": "^2.0.1",
     "@thezelijah/majik-user": "^1.1.0",
-    "commander": "^15.0.0",
+    "commander": "^15.1.0",
     "ed2curve": "^0.3.0",
-    "hash-wasm": "^4.12.0"
+    "hash-wasm": "^4.13.0"
   },
   "devDependencies": {
-    "@majikah/majik-bytes": "^1.0.0",
+    "@majikah/majik-bytes": "^1.0.1",
     "@scure/btc-signer": "^2.4.1",
-    "@solana/kit": "^8.3.0",
+    "@solana/kit": "^8.6.0",
     "@types/ed2curve": "^0.2.4",
-    "@types/node": "^26.6.2",
+    "@types/node": "^26.6.11",
     "jszip": "^3.10.2",
     "typedoc": "^0.28.20",
-    "typescript": "~6.0.3",
-    "vitest": "^5.0.1"
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.2"
   },
   "peerDependencies": {
     "@majikah/majik-bytes": ">=1.0.0",
