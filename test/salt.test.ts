@@ -14,6 +14,9 @@ import {
   LEGACY_MAJIK_SALT,
   MAJIK_SIGNATURE_SEED,
   BACKUP_SALT_WRITE_VERSION,
+  ARGON2_PARAMS,
+  KDF_PROFILES,
+  KDF_VERSION,
 } from "../src/core/crypto/constants";
 import { arrayToBase64, utf8ToBase64, base64ToUtf8 } from "../src/core/utils";
 import { deriveKeys } from "../src/core/keys/key-impls";
@@ -48,6 +51,31 @@ async function legacyArgonBackup() {
 }
 
 describe("constants", () => {
+  it("KDF profile identifiers and parameters are immutable compatibility contracts", () => {
+    expect(Object.isFrozen(KDF_VERSION)).toBe(true);
+    expect(Object.isFrozen(ARGON2_PARAMS)).toBe(true);
+    expect(Object.isFrozen(ARGON2_PARAMS.PASSPHRASE)).toBe(true);
+    expect(Object.isFrozen(KDF_PROFILES)).toBe(true);
+    expect(Object.isFrozen(KDF_PROFILES.VAULT_ARGON2ID_V2)).toBe(true);
+    expect(KDF_PROFILES.VAULT_ARGON2ID_V2).toMatchObject({
+      id: KDF_VERSION.ARGON2ID,
+      algorithm: "Argon2id",
+      purpose: "vault",
+      m: 65536,
+      t: 3,
+      p: 4,
+      dkLen: 32,
+    });
+    expect(KDF_PROFILES.BACKUP_ARGON2ID_V2).toMatchObject({
+      id: KDF_VERSION.ARGON2ID,
+      purpose: "mnemonic-backup",
+      m: 65536,
+      t: 3,
+      p: 2,
+      dkLen: 32,
+    });
+  });
+
   it("names: new MajikKey salts, legacy kept, signature seed FROZEN", () => {
     expect(MAJIK_SALT).toBe("MajikKeySalt");
     expect(MAJIK_MNEMONIC_SALT).toBe("MajikKeyMnemonicSalt");
