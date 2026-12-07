@@ -8,7 +8,7 @@ import { hash, SHA256 } from "@stablelib/sha256";
 import * as x25519 from "@stablelib/x25519";
 import { arrayToBase64 } from "../utils.js";
 import { argon2id as nobleArgon2id } from "@noble/hashes/argon2.js";
-import { ARGON2_PARAMS } from "./constants.js";
+import { KDF_PROFILES } from "./constants.js";
 import { ml_kem768 } from "@noble/post-quantum/ml-kem.js";
 import { argon2id as hashWasmArgon2id } from "hash-wasm";
 
@@ -180,7 +180,7 @@ export async function deriveKeyFromPassphraseArgon2(
 ): Promise<Uint8Array> {
   const pw = new TextEncoder().encode(passphrase);
   try {
-    const result = await _argon2id(pw, salt, ARGON2_PARAMS.PASSPHRASE);
+    const result = await _argon2id(pw, salt, KDF_PROFILES.VAULT_ARGON2ID_V2);
     return result.slice();
   } finally {
     secureFill.call(pw, 0);
@@ -200,7 +200,7 @@ export async function deriveKeyFromMnemonicArgon2(
 ): Promise<Uint8Array> {
   const m = new TextEncoder().encode(mnemonic);
   try {
-    const result = await _argon2id(m, salt, ARGON2_PARAMS.MNEMONIC);
+    const result = await _argon2id(m, salt, KDF_PROFILES.BACKUP_ARGON2ID_V2);
     return result.slice(); // ← force a copy out of WASM memory
   } finally {
     secureFill.call(m, 0);
@@ -218,8 +218,8 @@ export async function deriveKeyFromMnemonicArgon2(
 export function deriveKeyFromPassphrase(
   passphrase: string,
   salt: Uint8Array,
-  iterations = 250000,
-  keyLen = 32,
+  iterations = KDF_PROFILES.VAULT_PBKDF2_V1.iterations,
+  keyLen = KDF_PROFILES.VAULT_PBKDF2_V1.keyLength,
 ): Uint8Array {
   const pw = new TextEncoder().encode(passphrase);
   try {
@@ -236,8 +236,8 @@ export function deriveKeyFromPassphrase(
 export function deriveKeyFromMnemonic(
   mnemonic: string,
   salt: Uint8Array,
-  iterations = 200000,
-  keyLen = 32,
+  iterations = KDF_PROFILES.BACKUP_PBKDF2_V1.iterations,
+  keyLen = KDF_PROFILES.BACKUP_PBKDF2_V1.keyLength,
 ): Uint8Array {
   const m = new TextEncoder().encode(mnemonic);
   try {
