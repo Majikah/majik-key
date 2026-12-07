@@ -220,7 +220,7 @@ export class KeyStore {
         encryptedSecretKey: e.encryptedSecretKey
           ? base64ToUint8Array(e.encryptedSecretKey)
           : undefined,
-        derivation: e.derivation,
+        derivation: { ...e.derivation },
         createdAt: e.createdAt,
       });
     }

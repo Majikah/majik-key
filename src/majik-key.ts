@@ -858,10 +858,15 @@ export class MajikKey {
             throw new MajikKeyError("Invalid dangerous secretKeys map");
           }
           const descriptors = Object.getOwnPropertyDescriptors(secretKeys);
-          for (const key of Reflect.ownKeys(descriptors)) {
-            const descriptor = typeof key === "string"
-              ? descriptors[key]
-              : undefined;
+          const secretKeyNames = Reflect.ownKeys(descriptors);
+          if (secretKeyNames.length > 64) {
+            throw new MajikKeyError("Dangerous secretKeys map exceeds the 64-entry limit");
+          }
+          for (const key of secretKeyNames) {
+            if (typeof key !== "string") {
+              throw new MajikKeyError("Invalid dangerous secret key identifier");
+            }
+            const descriptor = descriptors[key];
             if (!descriptor || !("value" in descriptor)) {
               throw new MajikKeyError("Invalid dangerous secretKeys map properties");
             }

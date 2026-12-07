@@ -92,6 +92,13 @@ describe("KeyStore", () => {
     for (const id of IDS) expect(() => b.getSecretKey(id)).toThrow(/locked/);
   });
 
+  it("returns defensive copies of public keys", () => {
+    const store = fresh(rnd());
+    const publicKey = store.getPublicKey(KeyId.X25519);
+    publicKey.fill(0);
+    expect(store.getPublicKey(KeyId.X25519)).not.toEqual(publicKey);
+  });
+
   it("lock() zeroizes secrets in place", () => {
     const s = fresh(rnd());
     const ref = s.getSecretKey(KeyId.ML_DSA_87);
