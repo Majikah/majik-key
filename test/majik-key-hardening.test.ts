@@ -719,7 +719,7 @@ describe("MajikKey — hardening / adversarial coverage", () => {
       const future = {
         id: "pq:future-ml-kem-2048",
         publicKey: "AAAA",
-        encryptedSecretKey: "BBBB",
+        encryptedSecretKey: Buffer.alloc(28, 0x5a).toString("base64"),
         derivation: {
           scheme: "future-kdf",
           version: 99,
