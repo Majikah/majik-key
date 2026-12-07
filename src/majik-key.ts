@@ -1036,15 +1036,15 @@ export class MajikKey {
       const language = descriptors.language?.value;
       const version = descriptors.version?.value;
 
-      if (typeof id !== "string" || id.length === 0 || id.length > 256) {
-        throw new MajikKeyError("MnemonicJSON requires a bounded non-empty backup id");
+      if (typeof id !== "string" || id.length === 0 || id.length > 128 * 1024) {
+        throw new MajikKeyError("Invalid MnemonicJSON: requires a bounded non-empty backup id");
       }
       if (
         !Array.isArray(seed) ||
         Object.getPrototypeOf(seed) !== Array.prototype ||
         ![12, 15, 18, 21, 24].includes(seed.length)
       ) {
-        throw new MajikKeyError("MnemonicJSON seed must be a dense BIP-39 word array");
+        throw new MajikKeyError("Invalid MnemonicJSON: seed must be a dense BIP-39 word array");
       }
 
       const seedDescriptors = Object.getOwnPropertyDescriptors(seed);
@@ -1070,7 +1070,7 @@ export class MajikKey {
           descriptor.value.length === 0 ||
           descriptor.value.length > 32
         ) {
-          throw new MajikKeyError("MnemonicJSON seed contains an invalid word value");
+          throw new MajikKeyError("MnemonicJSON seed must be a dense BIP-39 word array of data values");
         }
         words.push(descriptor.value);
       }
