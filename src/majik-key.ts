@@ -936,6 +936,7 @@ export class MajikKey {
     let seed64: Uint8Array | undefined;
     let identityDerived: ReturnType<typeof deriveKeys> | undefined;
     let derived: ReturnType<typeof deriveKeys> | undefined;
+    let verifiedSecret: Uint8Array | undefined;
     let committed = false;
 
     try {
@@ -969,18 +970,19 @@ export class MajikKey {
       }
 
       // Passphrase validation and seed provenance are independent checks.
-      const verifiedSecret = KeyStore.open(
+      verifiedSecret = KeyStore.open(
         aesKey,
         x25519Slot.encryptedSecretKey,
         "classic:x25519 secret key",
       );
-      secureFill.call(verifiedSecret, 0);
 
       identityDerived = deriveKeys(seed64, [KeyId.X25519]);
       const identity = identityDerived.get(KeyId.X25519);
       if (
         !identity ||
         !equalBytesConstantTime(identity.publicKey, x25519Slot.publicKey) ||
+        !verifiedSecret ||
+        !equalBytesConstantTime(identity.secretKey, verifiedSecret) ||
         fingerprintFromPublicRaw(identity.publicKey) !== this._fingerprint
       ) {
         throw new MajikKeyError(
@@ -1011,6 +1013,7 @@ export class MajikKey {
       if (err instanceof MajikKeyError) throw err;
       throw new MajikKeyError("Failed to add keys", err);
     } finally {
+      if (verifiedSecret) secureFill.call(verifiedSecret, 0);
       if (aesKey) secureFill.call(aesKey, 0);
       if (seed64) secureFill.call(seed64, 0);
       if (salt) secureFill.call(salt, 0);
@@ -1156,6 +1159,15 @@ export class MajikKey {
         x25519Slot.encryptedSecretKey,
         "classic:x25519 secret key",
       );
+      const expectedIdentity = identityDerived.get(KeyId.X25519);
+      if (
+        !expectedIdentity ||
+        !equalBytesConstantTime(expectedIdentity.secretKey, verifiedSecret)
+      ) {
+        throw new MajikKeyError(
+          "The destination vault's X25519 secret does not match its mnemonic-derived identity",
+        );
+      }
 
       pendingSlot = {
         id,

@@ -16,12 +16,13 @@ export class MajikKeyValidator {
       throw new MajikKeyError("Mnemonic must be a non-empty string");
     }
 
+    if (mnemonic.length > MAX_MNEMONIC_CHARS) {
+      throw new MajikKeyError("Mnemonic exceeds the maximum input length");
+    }
+
     const trimmed = mnemonic.trim();
     if (!trimmed) {
       throw new MajikKeyError("Mnemonic cannot be empty or whitespace");
-    }
-    if (trimmed.length > MAX_MNEMONIC_CHARS) {
-      throw new MajikKeyError("Mnemonic exceeds the maximum input length");
     }
     const words = trimmed.split(/\s+/);
     if (!VALID_MNEMONIC_WORD_COUNTS.has(words.length)) {
@@ -39,11 +40,11 @@ export class MajikKeyValidator {
       throw new MajikKeyError(`${fieldName} must be a non-empty string`);
     }
 
-    if (!passphrase.trim()) {
-      throw new MajikKeyError(`${fieldName} cannot be empty or whitespace`);
-    }
     if (passphrase.length > MAX_PASSPHRASE_CHARS) {
       throw new MajikKeyError(`${fieldName} exceeds the maximum input length`);
+    }
+    if (!passphrase.trim()) {
+      throw new MajikKeyError(`${fieldName} cannot be empty or whitespace`);
     }
   }
 

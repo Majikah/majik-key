@@ -14,7 +14,7 @@ const VALID_SEED_WORD_COUNTS = new Set([12, 15, 18, 21, 24]);
 // MnemonicJSON.id carries the encrypted recovery-backup blob, not an account fingerprint.
 const MAX_BACKUP_ID_CHARS = 64 * 1024;
 const MAX_BACKUP_WORD_CHARS = 64;
-const MAX_BACKUP_PHRASE_CHARS = 1024;
+const MAX_BACKUP_PHRASE_CHARS = 4096;
 const MAX_BACKUP_LANGUAGE_CHARS = 32;
 
 /**

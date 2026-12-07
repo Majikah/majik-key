@@ -9,6 +9,7 @@ import {
   readBytes,
   writeSecureFile,
 } from "../../src/cli-core/io.js";
+import { normalizeMnemonic } from "../../src/cli-core/prompt.js";
 
 let dir = "";
 
@@ -18,6 +19,10 @@ afterEach(async () => {
 });
 
 describe("CLI filesystem hardening", () => {
+  it("bounds recovery phrase strings before normalization", () => {
+    expect(() => normalizeMnemonic("A".repeat(4097))).toThrow(/input limit/i);
+  });
+
   it("rejects oversized inputs before allocating the full file", async () => {
     dir = await mkdtemp(join(tmpdir(), "majik-key-io-"));
     const large = join(dir, "oversized.bin");

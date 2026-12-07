@@ -209,6 +209,11 @@ export async function getNewPassphrase(
 
 /** Normalise a typed/pasted mnemonic: lowercase, single spaces. */
 export function normalizeMnemonic(raw: string): string {
+  if (typeof raw !== "string" || raw.length > MAX_HIDDEN_INPUT_CHARS) {
+    throw new CliError(
+      `Recovery phrase exceeds the ${MAX_HIDDEN_INPUT_CHARS}-character input limit.`,
+    );
+  }
   return raw.trim().toLowerCase().split(/\s+/).filter(Boolean).join(" ");
 }
 

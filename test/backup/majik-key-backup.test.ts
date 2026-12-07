@@ -109,6 +109,17 @@ describe("MajikKeyBackup", () => {
       expect(restored.toJSON()).toEqual(original.toJSON());
     });
 
+    it("accepts a mnemonic JSON passphrase up to the library's supported limit", () => {
+      const phrase = "p".repeat(2048);
+      const backup = MajikKeyBackup.fromJSON({
+        id: SAMPLE_ID,
+        seed: SAMPLE_SEED,
+        phrase,
+        language: "en",
+      });
+      expect(backup.toJSON().phrase).toBe(phrase);
+    });
+
     it("rejects seeds that exceed the BIP-39 word-count shape", () => {
       expect(() =>
         MajikKeyBackup.fromJSON({
