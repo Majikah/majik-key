@@ -483,7 +483,7 @@ export class MajikKeyBackup {
    * @returns A compressed ZIP `Blob`.
    * @throws {Error} If an optional package cannot be resolved or archive serialization fails.
    */
-  async toZIP(_opts: ToZipOptions = {}) {
+  async toZIP(_opts: ToZipOptions = {}): Promise<Blob> {
     const JSZip = await getJSZip();
 
     const json = this.toJSON();
