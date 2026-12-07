@@ -533,6 +533,8 @@ Examples:
                 overwrite: Boolean(options.overwrite),
                 json: Boolean(options.json),
                 stdout: Boolean(options.stdout),
+                contact: Boolean(options.contact),
+                dangerous: Boolean(options.dangerous),
                 format: "mjkkey",
               })
             : runExport({
