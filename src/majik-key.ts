@@ -53,6 +53,7 @@ import {
   backupSaltFor,
 } from "./core/crypto/constants.js";
 import { MajikKeyValidator } from "./core/validator.js";
+import { BACKUP_FORMAT_VERSION } from "./core/backup/types.js";
 import { MajikKeyError } from "./core/error.js";
 import type {
   BitcoinRawPublicKey,
@@ -980,32 +981,114 @@ export class MajikKey {
     options: MajikKeyCreateOptions = {},
   ): Promise<MajikKey> {
     try {
-      const parsed =
+      if (typeof mnemonicJson === "string" && mnemonicJson.length > 256 * 1024) {
+        throw new MajikKeyError("MnemonicJSON exceeds the 256 KiB input limit");
+      }
+      const input: unknown =
         typeof mnemonicJson === "string"
           ? JSON.parse(mnemonicJson)
           : mnemonicJson;
 
-      if (
-        !parsed ||
-        !parsed.id ||
-        !Array.isArray(parsed.seed) ||
-        parsed.seed.length === 0
-      ) {
-        throw new MajikKeyError("Invalid MnemonicJSON");
+      let descriptors: PropertyDescriptorMap;
+      try {
+        if (
+          !input ||
+          typeof input !== "object" ||
+          Array.isArray(input) ||
+          (Object.getPrototypeOf(input) !== Object.prototype &&
+            Object.getPrototypeOf(input) !== null)
+        ) {
+          throw new MajikKeyError("MnemonicJSON must be a plain data object");
+        }
+        descriptors = Object.getOwnPropertyDescriptors(input);
+      } catch (error) {
+        if (error instanceof MajikKeyError) throw error;
+        throw new MajikKeyError("Unable to inspect MnemonicJSON safely", error);
       }
 
-      const mnemonic = seedArrayToString(parsed.seed);
+      const allowedFields = new Set(["id", "seed", "phrase", "language", "version"]);
+      for (const key of Reflect.ownKeys(descriptors)) {
+        if (
+          typeof key !== "string" ||
+          !allowedFields.has(key) ||
+          !("value" in descriptors[key as string]!)
+        ) {
+          throw new MajikKeyError("MnemonicJSON contains unsupported fields or accessors");
+        }
+      }
 
+      const id = descriptors.id?.value;
+      const seed = descriptors.seed?.value;
+      const phrase = descriptors.phrase?.value;
+      const language = descriptors.language?.value;
+      const version = descriptors.version?.value;
+
+      if (typeof id !== "string" || id.length === 0 || id.length > 128 * 1024) {
+        throw new MajikKeyError("MnemonicJSON requires a bounded non-empty backup id");
+      }
+      if (
+        !Array.isArray(seed) ||
+        Object.getPrototypeOf(seed) !== Array.prototype ||
+        ![12, 15, 18, 21, 24].includes(seed.length)
+      ) {
+        throw new MajikKeyError("MnemonicJSON seed must be a dense BIP-39 word array");
+      }
+
+      const seedDescriptors = Object.getOwnPropertyDescriptors(seed);
+      for (const key of Reflect.ownKeys(seedDescriptors)) {
+        if (key === "length") continue;
+        if (
+          typeof key !== "string" ||
+          !/^(0|[1-9][0-9]*)$/.test(key) ||
+          Number(key) >= seed.length ||
+          !("value" in seedDescriptors[key]!)
+        ) {
+          throw new MajikKeyError("MnemonicJSON seed must contain only dense word values");
+        }
+      }
+
+      const words: string[] = [];
+      for (let index = 0; index < seed.length; index++) {
+        const descriptor = seedDescriptors[String(index)];
+        if (
+          !descriptor ||
+          !("value" in descriptor) ||
+          typeof descriptor.value !== "string" ||
+          descriptor.value.length === 0 ||
+          descriptor.value.length > 32
+        ) {
+          throw new MajikKeyError("MnemonicJSON seed contains an invalid word value");
+        }
+        words.push(descriptor.value);
+      }
+
+      if (phrase !== undefined &&
+        (typeof phrase !== "string" || phrase.length > 1024)) {
+        throw new MajikKeyError("MnemonicJSON phrase exceeds its supported size");
+      }
+      if (language !== undefined &&
+        (typeof language !== "string" || language.length > 32)) {
+        throw new MajikKeyError("MnemonicJSON language is invalid");
+      }
+      if (version !== undefined) {
+        if (!Number.isSafeInteger(version) || version < 1) {
+          throw new MajikKeyError("MnemonicJSON version must be a positive safe integer");
+        }
+        if (version > BACKUP_FORMAT_VERSION) {
+          throw new MajikKeyError(
+            `Unsupported MnemonicJSON version ${version}; upgrade the library`,
+          );
+        }
+      }
+
+      const mnemonic = seedArrayToString(words);
       MajikKeyValidator.validateMnemonic(mnemonic);
 
-      // Explicit caller option wins.
-      // Otherwise preserve the language embedded
-      // in the MnemonicJSON.
+      // Explicit caller option wins. Otherwise preserve the embedded language.
       const mnemonicLanguage =
-        options.mnemonicLanguage ?? parsed.language ?? "en";
+        options.mnemonicLanguage ?? (language as MnemonicLanguage | undefined) ?? "en";
 
       const wordlist = await MajikKey._getWordlist(mnemonicLanguage);
-
       if (!validateMnemonic(mnemonic, wordlist)) {
         throw new MajikKeyError("Invalid BIP39 mnemonic phrase");
       }
