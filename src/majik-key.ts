@@ -1091,7 +1091,6 @@ export class MajikKey {
     let identityDerived: ReturnType<typeof deriveKeys> | undefined;
     let derived: ReturnType<typeof deriveKeys> | undefined;
     let verifiedSecret: Uint8Array | undefined;
-    let committed = false;
 
     try {
       MajikKeyValidator.validateMnemonic(mnemonic);
@@ -1161,7 +1160,6 @@ export class MajikKey {
       }
 
       this.#store.addMany(slots);
-      committed = true;
       return toAdd;
     } catch (err) {
       if (err instanceof MajikKeyError) throw err;
@@ -1174,12 +1172,10 @@ export class MajikKey {
       for (const pair of identityDerived?.values() ?? []) {
         secureFill.call(pair.secretKey, 0);
       }
-      // On success an unlocked store owns these buffers. Locked stores only
-      // keep ciphertext; failed operations always wipe staged plaintext keys.
-      if (!committed || !this.isUnlocked) {
-        for (const pair of derived?.values() ?? []) {
-          secureFill.call(pair.secretKey, 0);
-        }
+      // addMany() now takes defensive copies, so staging buffers never
+      // transfer ownership to the store and are always wiped here.
+      for (const pair of derived?.values() ?? []) {
+        secureFill.call(pair.secretKey, 0);
       }
     }
   }
@@ -1340,7 +1336,8 @@ export class MajikKey {
       if (err instanceof MajikKeyError) throw err;
       throw new MajikKeyError("Failed to add standalone keypair", err);
     } finally {
-      if (!registered && pendingSlot?.secretKey) {
+      // add() makes a detached copy even on success.
+      if (pendingSlot?.secretKey) {
         secureFill.call(pendingSlot.secretKey, 0);
       }
       if (verifiedSecret) secureFill.call(verifiedSecret, 0);
