@@ -53,8 +53,7 @@ const SLH = (id: KeyId, variant: string) =>
     implemented: true,
   });
 
-export const KEY_ALGORITHMS: Readonly<Record<KeyId, KeyAlgorithmDefinition>> =
-  Object.freeze({
+const KEY_ALGORITHMS_MUTABLE: Record<KeyId, KeyAlgorithmDefinition> = {
     // ── classic ── (legacy recipes are frozen; see vectors/legacy-v1.vectors.json)
     [KeyId.X25519]: def(
       KeyId.X25519,
@@ -244,7 +243,15 @@ export const KEY_ALGORITHMS: Readonly<Record<KeyId, KeyAlgorithmDefinition>> =
       },
       { kind: "derived", derivedFrom: KeyId.ED25519, implemented: true },
     ),
-  });
+};
+
+for (const definition of Object.values(KEY_ALGORITHMS_MUTABLE)) {
+  Object.freeze(definition.derivation);
+  Object.freeze(definition);
+}
+
+export const KEY_ALGORITHMS: Readonly<Record<KeyId, KeyAlgorithmDefinition>> =
+  Object.freeze(KEY_ALGORITHMS_MUTABLE);
 
 const ORDER = Object.keys(KEY_ALGORITHMS) as KeyId[];
 
