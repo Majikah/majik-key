@@ -24,7 +24,7 @@ import {
 } from "../crypto/crypto-provider.js";
 import { arrayToBase64, base64ToUint8Array } from "../utils.js";
 import { KeyId } from "./key-id.js";
-import { validateKeypairInput } from "./keypair-validator.js";
+import { validateKeypairInput, validatePublicKeyInput } from "./keypair-validator.js";
 import { KEY_ALGORITHMS, getAlgorithm, knownKeyIds } from "./registry.js";
 import type { DerivedKeypair } from "./key-impls.js";
 import type { KeyDerivation, KeyEntryJSON } from "./types.js";
@@ -233,16 +233,17 @@ function copySlotForAdmission(input: unknown): KeySlot {
       id: id as KeyId,
       publicKey: validated.publicKey,
       secretKey: validated.privateKey,
-      encryptedSecretKey: encryptedSecretKey.slice(),
+      encryptedSecretKey: new Uint8Array(encryptedSecretKey),
       derivation: { ...definition.derivation },
       ...(createdAt !== undefined ? { createdAt } : {}),
     };
   }
 
+  const validatedPublicKey = validatePublicKeyInput(id, publicKey);
   return {
     id: id as KeyId,
-    publicKey: publicKey.slice(),
-    encryptedSecretKey: encryptedSecretKey.slice(),
+    publicKey: validatedPublicKey,
+    encryptedSecretKey: new Uint8Array(encryptedSecretKey),
     derivation: { ...definition.derivation },
     ...(createdAt !== undefined ? { createdAt } : {}),
   };
@@ -419,39 +420,57 @@ export class KeyStore {
       seen.add(e.id);
       const algorithm = getAlgorithm(e.id);
       const checkedPublic = decodeCanonicalBase64(e.publicKey, "key " + e.id + " public key");
-      zero(checkedPublic);
       if (e.encryptedSecretKey !== undefined) {
         const checkedEncrypted = decodeCanonicalBase64(
           e.encryptedSecretKey,
           "key " + e.id + " encrypted secret",
         );
         if (checkedEncrypted.length < IV_LENGTH + 16) {
+          zero(checkedPublic);
           zero(checkedEncrypted);
           throw new MajikKeyError("Invalid encrypted secret length for key " + e.id);
         }
         zero(checkedEncrypted);
       }
-      if (!algorithm) {
+      const isManaged =
+        !!algorithm &&
+        algorithm.kind === "stored" &&
+        algorithm.implemented &&
+        (algorithm.status === "stable" || algorithm.status === "experimental");
+      if (!isManaged) {
+        zero(checkedPublic);
         store.#opaque.push({
           id: e.id,
           publicKey: e.publicKey,
           encryptedSecretKey: e.encryptedSecretKey,
           derivation: { ...e.derivation },
           createdAt: e.createdAt,
-        }); // from a newer version: preserve bounded data without retaining caller objects
+        }); // unknown, reserved, unsupported and derived ids remain opaque
         continue;
       }
-      if (!sameDerivation(e.derivation, algorithm.derivation)) {
+      if (!sameDerivation(e.derivation, algorithm!.derivation)) {
+        zero(checkedPublic);
         throw new MajikKeyError(
           `Unsupported derivation scheme/version for known key "${e.id}"`,
         );
       }
+      let publicKey: Uint8Array;
+      try {
+        publicKey = validatePublicKeyInput(e.id, checkedPublic);
+      } finally {
+        zero(checkedPublic);
+      }
+      let encryptedSecretKey: Uint8Array | undefined;
+      if (e.encryptedSecretKey !== undefined) {
+        encryptedSecretKey = decodeCanonicalBase64(
+          e.encryptedSecretKey,
+          "key " + e.id + " encrypted secret",
+        );
+      }
       store.#slots.set(e.id as KeyId, {
         id: e.id as KeyId,
-        publicKey: decodeCanonicalBase64(e.publicKey, "key " + e.id + " public key"),
-        encryptedSecretKey: e.encryptedSecretKey
-          ? decodeCanonicalBase64(e.encryptedSecretKey, "key " + e.id + " encrypted secret")
-          : undefined,
+        publicKey,
+        encryptedSecretKey,
         derivation: { ...e.derivation },
         createdAt: e.createdAt,
       });
