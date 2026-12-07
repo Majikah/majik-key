@@ -815,7 +815,10 @@ describe("MajikKey — hardening / adversarial coverage", () => {
 
         entry.encryptedSecretKey = corruptCiphertextBase64(entry.encryptedSecretKey);
 
-        expect(() => MajikKey.fromJSON(json)).toThrow(/encrypted secret length/);
+        const key = MajikKey.fromJSON(json);
+
+        await expect(key.unlock(PASSPHRASE)).rejects.toThrow();
+        expect(key.isLocked).toBe(true);
       },
       CRYPTO_TIMEOUT,
     );
@@ -833,11 +836,7 @@ describe("MajikKey — hardening / adversarial coverage", () => {
 
         entry.encryptedSecretKey = arrayToBase64(new Uint8Array(1));
 
-        const key = MajikKey.fromJSON(json);
-
-        await expect(key.unlock(PASSPHRASE)).rejects.toThrow();
-
-        expect(key.isLocked).toBe(true);
+        expect(() => MajikKey.fromJSON(json)).toThrow(/encrypted secret length/);
       },
       CRYPTO_TIMEOUT,
     );
