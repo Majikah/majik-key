@@ -603,10 +603,13 @@ describe("MajikKey — hardening / adversarial coverage", () => {
       expect(account.timestamp.getTime()).toBe(originalTime);
     });
 
-    it("rejects an account id that does not match the X25519 fingerprint", () => {
+    it("preserves legacy account ids while still binding fingerprints to X25519 keys", () => {
       const json: any = clone(coreKey.toJSON({ legacy: false }));
-      json.id = arrayToBase64(new Uint8Array(32).fill(0x42));
-      expect(() => MajikKey.fromJSON(json)).toThrow(/account id must match/);
+      json.id = "legacy-external-account-id";
+
+      const restored = MajikKey.fromJSON(json);
+      expect(restored.id).toBe("legacy-external-account-id");
+      expect(restored.fingerprint).toBe(coreKey.fingerprint);
     });
 
     it("rejects invalid timestamps in account JSON", () => {
@@ -870,10 +873,13 @@ describe("MajikKey — hardening / adversarial coverage", () => {
       expect(() => MajikKey.fromDangerousJSON(exported)).toThrow(/Non-canonical base64/);
     });
 
-    it("rejects dangerous imports with a substituted account id", () => {
+    it("preserves independent account ids in dangerous imports", () => {
       const exported: any = fullKey.toDangerousJSON();
-      exported.id = arrayToBase64(new Uint8Array(32).fill(0x24));
-      expect(() => MajikKey.fromDangerousJSON(exported)).toThrow(/account id must match/);
+      exported.id = "legacy-external-account-id";
+
+      const restored = MajikKey.fromDangerousJSON(exported);
+      expect(restored.id).toBe("legacy-external-account-id");
+      expect(restored.fingerprint).toBe(fullKey.fingerprint);
     });
 
     it("rejects dangerous imports without an encrypted X25519 identity secret", () => {
