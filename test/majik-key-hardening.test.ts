@@ -582,6 +582,18 @@ describe("MajikKey — hardening / adversarial coverage", () => {
       expect((key as any)._solanaKeypairMaterial).toBeUndefined();
     });
 
+    it("rejects an account id that does not match the X25519 fingerprint", () => {
+      const json: any = clone(coreKey.toJSON({ legacy: false }));
+      json.id = arrayToBase64(new Uint8Array(32).fill(0x42));
+      expect(() => MajikKey.fromJSON(json)).toThrow(/account id must match/);
+    });
+
+    it("rejects invalid timestamps in account JSON", () => {
+      const json: any = clone(coreKey.toJSON({ legacy: false }));
+      json.timestamp = "not-a-date";
+      expect(() => MajikKey.fromJSON(json)).toThrow(/timestamp must be a valid date/);
+    });
+
     it("rejects a registry account whose X25519 slot has no encrypted private key", () => {
       const json: any = clone(coreKey.toJSON({ legacy: false }));
       const identity = json.keys.find((entry: any) => entry.id === KeyId.X25519);
@@ -829,6 +841,12 @@ describe("MajikKey — hardening / adversarial coverage", () => {
       const exported: any = fullKey.toDangerousJSON();
       exported.keysVersion = 999;
       expect(() => MajikKey.fromDangerousJSON(exported)).toThrow(/Upgrade the library/);
+    });
+
+    it("rejects dangerous imports with a substituted account id", () => {
+      const exported: any = fullKey.toDangerousJSON();
+      exported.id = arrayToBase64(new Uint8Array(32).fill(0x24));
+      expect(() => MajikKey.fromDangerousJSON(exported)).toThrow(/account id must match/);
     });
 
     it("rejects dangerous imports whose raw secret does not match the stored public key", () => {
