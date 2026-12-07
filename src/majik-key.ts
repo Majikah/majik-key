@@ -381,7 +381,7 @@ export class MajikKey {
   getPublicKey(id: KeyId): Uint8Array {
     if (this.#store.has(id)) return this.#store.getPublicKey(id);
     if (id === KeyId.SOL && this.#store.has(KeyId.ED25519))
-      return this.getSolanaKeypairMaterial().publicKey;
+      return this.getSolanaKeypairMaterial().publicKey.slice();
     throw new MajikKeyError(`No "${id}" key on this account`);
   }
 
@@ -2033,7 +2033,7 @@ export class MajikKey {
 
     return {
       solana: {
-        publicKey: solanaMaterial.publicKey,
+        publicKey: solanaMaterial.publicKey.slice(),
         secretKey: solanaMaterial.secretKey,
         address: solanaAddressFromPublicKey(solanaMaterial.publicKey),
         getSolanaKeypair: () => toSolanaKeyPairSigner(solanaMaterial),
