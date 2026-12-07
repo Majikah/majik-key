@@ -306,7 +306,7 @@ export class KeyStore {
     }
 
     for (const [id, slot] of staged) store.#slots.set(id, slot);
-    store._unlocked = true;
+    store.#unlocked = true;
     return store;
   }
 
