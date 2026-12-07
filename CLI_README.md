@@ -370,3 +370,63 @@ The label is made filename-safe (letters, digits, `-`, `_`).
 - The CLI **never replaces an existing file** unless you add `--overwrite`. (Editing a key **in place** is the one exception: that is the whole point of those commands.)
 - Every file it writes is created **owner-read/write only** (`0600`) on systems that support permissions, because any of them can hold key material.
 - Writes that replace a file go through a temporary file and a rename, so a crash can't leave a half-written key behind.
+
+---
+
+# Complete CLI account and keypair management
+
+The CLI supports both the legacy JSON account representation and the native
+.mjkkey binary container introduced by the MJKKEY v1 specification.
+
+## Account format operations
+
+    majik-key export ./alice.json --format mjkkey -o ./alice.mjkkey
+    majik-key info ./alice.mjkkey
+    majik-key validate ./alice.mjkkey
+    majik-key parse ./alice.json
+    majik-key status ./alice.mjkkey
+
+    majik-key import ./alice.mjkkey -o ./restored.mjkkey
+    majik-key restore ./alice.mjkkey --format json -o ./restored.json
+
+MJKKEY import preserves the account's existing encrypted key material and
+always creates a locked account. It does not ask for or change the passphrase.
+Normal account edit commands preserve .mjkkey when writing back to an MJKKEY
+file. Use --output with a .json or .mjkkey suffix to convert formats.
+
+## Standalone keypairs
+
+A standalone keypair is a portable public/private pair for one stored algorithm.
+Its private material is plaintext in every standalone export format.
+
+    majik-key keypair export ./alice.mjkkey pq:ml-dsa-87 \
+      --format cbor --i-understand-the-risk -o ./ml-dsa-87.cbor
+
+    majik-key keypair export ./alice.json pq:ml-dsa-87 \
+      --format base64 --i-understand-the-risk --yes -o ./ml-dsa-87.json
+
+    majik-key keypair inspect ./ml-dsa-87.cbor
+    majik-key keypair validate ./ml-dsa-87.cbor
+    majik-key keypair import ./bob.mjkkey ./ml-dsa-87.cbor
+
+Supported standalone formats are byte-array JSON, Base64 JSON, and deterministic
+CBOR. Validation checks the public/private correspondence through the library's
+registry-aware validator. Derived views cannot be imported as independent keys.
+The destination account passphrase is required for import; legacy PBKDF2
+accounts are migrated to Argon2id before the keypair is added.
+
+Security: standalone exports contain unencrypted private key material.
+Files are created with owner-only permissions where supported. Never place
+standalone exports in logs, telemetry, source control, or unencrypted storage.
+
+## In-memory account sessions
+
+    majik-key session ./alice.mjkkey
+
+The interactive session supports help, status, unlock, lock, info, keys,
+export <path> [json|mjkkey], and exit. Lock/unlock state exists only inside the
+running process; it is never persisted by a one-shot command. The session locks
+the account and clears in-memory private-key buffers on exit, including normal
+terminal cancellation.
+
+Both mjkkey and majik-key are installed as executable names.
