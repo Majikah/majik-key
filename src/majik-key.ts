@@ -439,10 +439,7 @@ export class MajikKey {
       );
     }
 
-    // peekSecretKey() is intentionally a detached snapshot. The long-lived
-    // account API exposes its live buffer only through getSecretKey().
-    secureFill.call(secret, 0);
-    return this.#store.getSecretKey(id);
+    return secret;
   }
 
   // ── Deprecated per-algorithm getters (wrappers over the registry) ───────────
