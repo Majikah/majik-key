@@ -293,6 +293,45 @@ function resolveId(
 }
 
 /**
+ * Normalize and validate public-only material for a supported stored namespace.
+ * This is used when a locked account admits a new public/encrypted key slot.
+ */
+export function validatePublicKeyInput(
+  requestedId: unknown,
+  value: unknown,
+): Uint8Array {
+  if (
+    typeof requestedId !== "string" ||
+    requestedId.length === 0 ||
+    requestedId.length > 128
+  ) {
+    throw new MajikKeyError("The key namespace must be a non-empty string");
+  }
+  const definition = getAlgorithm(requestedId);
+  const adapter = ADAPTERS[requestedId as KeyIdType];
+  if (
+    !definition ||
+    definition.kind !== "stored" ||
+    !definition.implemented ||
+    (definition.status !== "stable" && definition.status !== "experimental") ||
+    !adapter
+  ) {
+    throw new MajikKeyError(
+      `Key namespace "${requestedId}" has no supported stored public-key validator`,
+    );
+  }
+
+  const publicKey = toBytes(value, "public");
+  if (publicKey.length !== adapter.publicKeyLength) {
+    publicKey.fill(0);
+    throw new MajikKeyError(
+      `Public key for "${requestedId}" must contain exactly ${adapter.publicKeyLength} bytes`,
+    );
+  }
+  return publicKey;
+}
+
+/**
  * Normalizes and cryptographically validates an untrusted standalone keypair.
  * Both explicit ids and inferred ids are checked against public-key derivation.
  */
