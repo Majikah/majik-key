@@ -581,7 +581,7 @@ export class MajikKey {
         );
 
         const account = new MajikKey({
-          id: parsed.id || d.fingerprint,
+          id: d.fingerprint,
           fingerprint: d.fingerprint,
           salt: d.salt,
           backup,
@@ -1970,7 +1970,7 @@ export class MajikKey {
         }
 
         const account = new MajikKey({
-          id: d.fingerprint,
+          id: parsed.id || d.fingerprint,
           fingerprint: d.fingerprint,
           salt: d.salt,
           backup,
@@ -2090,8 +2090,8 @@ export class MajikKey {
     publicKeyBase64: string,
     expectedFingerprint: string,
   ): Promise<void> {
-    let iv: Uint8Array | undefined;
-    let ciphertext: Uint8Array | undefined;
+    let iv: Uint8Array<ArrayBuffer> | undefined;
+    let ciphertext: Uint8Array<ArrayBuffer> | undefined;
     let mnemonicSalt: Uint8Array | undefined;
     let keyBytes: Uint8Array | undefined;
     let plain: Uint8Array | null | undefined;
