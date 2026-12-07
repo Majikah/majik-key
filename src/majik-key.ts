@@ -1477,14 +1477,16 @@ export class MajikKey {
       MajikKeyValidator.validatePassphrase(passphrase);
 
       const salt = new Uint8Array(base64ToArrayBuffer(this.#salt));
-      const primaryKey = await MajikKey._deriveVaultKey(
-        passphrase,
-        salt,
-        this.#kdfVersion,
-      );
-      let argonKey: Uint8Array | undefined =
-        this.#kdfVersion === KDF_VERSION.ARGON2ID ? primaryKey : undefined;
+      let primaryKey: Uint8Array | undefined;
+      let argonKey: Uint8Array | undefined;
       try {
+        primaryKey = await MajikKey._deriveVaultKey(
+          passphrase,
+          salt,
+          this.#kdfVersion,
+        );
+        argonKey =
+          this.#kdfVersion === KDF_VERSION.ARGON2ID ? primaryKey : undefined;
         if (!argonKey && this._hasNonX25519Blobs())
           argonKey = await MajikKey._deriveVaultKey(
             passphrase,
@@ -1492,11 +1494,11 @@ export class MajikKey {
             KDF_VERSION.ARGON2ID,
           );
         this.#store.unlock((slot) =>
-          slot.id === KeyId.X25519 ? primaryKey : argonKey!,
+          slot.id === KeyId.X25519 ? primaryKey! : argonKey!,
         );
         return this;
       } finally {
-        secureFill.call(primaryKey, 0);
+        if (primaryKey) secureFill.call(primaryKey, 0);
         if (argonKey && argonKey !== primaryKey) secureFill.call(argonKey, 0);
         secureFill.call(salt, 0);
       }
@@ -1512,15 +1514,16 @@ export class MajikKey {
   async verify(passphrase: string): Promise<boolean> {
     try {
       const salt = new Uint8Array(base64ToArrayBuffer(this.#salt));
-      const key = await MajikKey._deriveVaultKey(
-        passphrase,
-        salt,
-        this.#kdfVersion,
-      );
+      let key: Uint8Array | undefined;
       let plaintext: Uint8Array | undefined;
       let publicKey: Uint8Array | undefined;
       let validated: ReturnType<typeof validateKeypairInput> | undefined;
       try {
+        key = await MajikKey._deriveVaultKey(
+          passphrase,
+          salt,
+          this.#kdfVersion,
+        );
         plaintext = KeyStore.open(
           key,
           this.#store.slot(KeyId.X25519)!.encryptedSecretKey!,
@@ -1540,7 +1543,8 @@ export class MajikKey {
         }
         if (publicKey) secureFill.call(publicKey, 0);
         if (plaintext) secureFill.call(plaintext, 0);
-        secureFill.call(key, 0);
+        if (key) secureFill.call(key, 0);
+        secureFill.call(salt, 0);
       }
     } catch {
       return false;
@@ -2333,7 +2337,11 @@ export class MajikKey {
       throw new MajikKeyError("Invalid BIP39 mnemonic phrase");
     }
     const seed = await mnemonicToSeed(mnemonic);
-    return deriveBitcoinKeypairFromSeed(seed, { standard: true });
+    try {
+      return deriveBitcoinKeypairFromSeed(seed, { standard: true });
+    } finally {
+      secureFill.call(seed, 0);
+    }
   }
 
   /** @experimental WIF export of the stored (domain-separated) Bitcoin key. */
