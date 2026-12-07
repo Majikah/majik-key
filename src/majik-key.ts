@@ -567,27 +567,31 @@ export class MajikKey {
       }
 
       const d = await MajikKey._deriveFromMnemonic(mnemonic, passphrase, ids);
-      const backup = await MajikKey._exportMnemonicBackup(
-        {
+      try {
+        const backup = await MajikKey._exportMnemonicBackup(
+          {
+            id: d.fingerprint,
+            fingerprint: d.fingerprint,
+            publicRaw: d.xPublic,
+            privateRaw: d.xSecret,
+          },
+          mnemonic,
+        );
+
+        return new MajikKey({
           id: d.fingerprint,
           fingerprint: d.fingerprint,
-          publicRaw: d.xPublic,
-          privateRaw: d.xSecret,
-        },
-        mnemonic,
-      );
-
-      return new MajikKey({
-        id: d.fingerprint,
-        fingerprint: d.fingerprint,
-        salt: d.salt,
-        backup,
-        label: label || "",
-        timestamp: new Date(),
-        kdfVersion: KDF_VERSION.ARGON2ID,
-        mnemonicLanguage,
-        store: d.store,
-      });
+          salt: d.salt,
+          backup,
+          label: label || "",
+          timestamp: new Date(),
+          kdfVersion: KDF_VERSION.ARGON2ID,
+          mnemonicLanguage,
+          store: d.store,
+        });
+      } finally {
+        secureFill.call(d.xSecret, 0);
+      }
     } catch (err) {
       if (err instanceof MajikKeyError) throw err;
       throw new MajikKeyError("Failed to create MajikKey", err);
@@ -1758,18 +1762,21 @@ export class MajikKey {
       );
 
       const d = await MajikKey._deriveFromMnemonic(mnemonic, passphrase, ids);
-
-      return new MajikKey({
-        id: parsed.id || d.fingerprint,
-        fingerprint: d.fingerprint,
-        salt: d.salt,
-        backup,
-        label: label || "",
-        timestamp: new Date(),
-        kdfVersion: KDF_VERSION.ARGON2ID,
-        mnemonicLanguage, // fix: previously dropped, silently resetting to "en"
-        store: d.store,
-      });
+      try {
+        return new MajikKey({
+          id: parsed.id || d.fingerprint,
+          fingerprint: d.fingerprint,
+          salt: d.salt,
+          backup,
+          label: label || "",
+          timestamp: new Date(),
+          kdfVersion: KDF_VERSION.ARGON2ID,
+          mnemonicLanguage, // fix: previously dropped, silently resetting to "en"
+          store: d.store,
+        });
+      } finally {
+        secureFill.call(d.xSecret, 0);
+      }
     } catch (err) {
       if (err instanceof MajikKeyError) throw err;
       throw new MajikKeyError("Failed to import from mnemonic backup", err);
