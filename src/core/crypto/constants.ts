@@ -79,3 +79,37 @@ export const ARGON2_PARAMS = Object.freeze({
 } as const);
 
 export type ARGON2_PARAMS = (typeof ARGON2_PARAMS)[keyof typeof ARGON2_PARAMS];
+
+/**
+ * Immutable KDF profiles. Profile identifiers are compatibility contracts:
+ * changing any listed parameter requires a new identifier and test vectors.
+ * Vault and mnemonic-backup profiles intentionally have separate purposes.
+ */
+export const KDF_PROFILES = Object.freeze({
+  VAULT_PBKDF2_V1: Object.freeze({
+    id: KDF_VERSION.PBKDF2,
+    algorithm: "PBKDF2-SHA256",
+    purpose: "vault",
+    iterations: 250_000,
+    keyLength: 32,
+  }),
+  VAULT_ARGON2ID_V2: Object.freeze({
+    id: KDF_VERSION.ARGON2ID,
+    algorithm: "Argon2id",
+    purpose: "vault",
+    ...ARGON2_PARAMS.PASSPHRASE,
+  }),
+  BACKUP_PBKDF2_V1: Object.freeze({
+    id: KDF_VERSION.PBKDF2,
+    algorithm: "PBKDF2-SHA256",
+    purpose: "mnemonic-backup",
+    iterations: 200_000,
+    keyLength: 32,
+  }),
+  BACKUP_ARGON2ID_V2: Object.freeze({
+    id: KDF_VERSION.ARGON2ID,
+    algorithm: "Argon2id",
+    purpose: "mnemonic-backup",
+    ...ARGON2_PARAMS.MNEMONIC,
+  }),
+} as const);
