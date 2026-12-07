@@ -1853,6 +1853,8 @@ export class MajikKey {
         mnemonic,
         backupKdfVersion,
         parsed.backupSaltVersion,
+        parsed.publicKey,
+        parsed.fingerprint,
       );
 
       const d = await MajikKey._deriveFromMnemonic(mnemonic, passphrase, ids);
@@ -1985,7 +1987,9 @@ export class MajikKey {
     ciphertextBase64: string,
     mnemonic: string,
     backupKdfVersion: KDF_VERSION,
-    backupSaltVersion?: number,
+    backupSaltVersion: number | undefined,
+    publicKeyBase64: string,
+    expectedFingerprint: string,
   ): Promise<void> {
     const iv = new Uint8Array(base64ToArrayBuffer(ivBase64));
     const ciphertext = new Uint8Array(base64ToArrayBuffer(ciphertextBase64));
@@ -1994,6 +1998,36 @@ export class MajikKey {
     );
     let keyBytes: Uint8Array | undefined;
     let plain: Uint8Array | null | undefined;
+
+    const validateBackupPlaintext = (plaintext: Uint8Array): void => {
+      const publicKey = base64ToUint8Array(publicKeyBase64);
+      let validated: ReturnType<typeof validateKeypairInput> | undefined;
+      try {
+        if (
+          publicKey.length !== 32 ||
+          arrayToBase64(publicKey) !== publicKeyBase64 ||
+          fingerprintFromPublicRaw(publicKey) !== expectedFingerprint
+        ) {
+          throw new MajikKeyError("Backup identity metadata does not match its X25519 public key");
+        }
+        validated = validateKeypairInput({
+          id: KeyId.X25519,
+          public: publicKey,
+          private: plaintext,
+        });
+      } catch (error) {
+        throw new MajikKeyError(
+          "Decrypted mnemonic backup secret does not match its X25519 public key",
+          error,
+        );
+      } finally {
+        secureFill.call(publicKey, 0);
+        if (validated) {
+          secureFill.call(validated.publicKey, 0);
+          secureFill.call(validated.privateKey, 0);
+        }
+      }
+    };
 
     try {
       if (backupKdfVersion === KDF_VERSION.ARGON2ID) {
@@ -2004,6 +2038,7 @@ export class MajikKey {
             "Failed to decrypt backup — invalid mnemonic or corrupted data",
           );
         }
+        validateBackupPlaintext(plain);
         return;
       }
 
@@ -2014,12 +2049,12 @@ export class MajikKey {
       // PBKDF2 backups predate salt versioning: always the legacy salt.
       const legacyKey = await MajikKey._deriveLegacyMnemonicKey(mnemonic);
       try {
-        const decrypted = new Uint8Array(await crypto.subtle.decrypt(
+        plain = new Uint8Array(await crypto.subtle.decrypt(
           { name: "AES-GCM", iv },
           legacyKey,
           ciphertext,
         ));
-        secureFill.call(decrypted, 0);
+        validateBackupPlaintext(plain);
       } catch {
         throw new MajikKeyError(
           "Failed to decrypt backup — invalid mnemonic or corrupted data",
