@@ -242,69 +242,69 @@ interface MajikKeyInit {
  * See core/keys/registry.ts for every supported algorithm and its status.
  */
 export class MajikKey {
-  private readonly _id: string;
-  private readonly _publicKey: X25519RawKey;
-  private readonly _publicKeyBase64: string;
-  private readonly _fingerprint: string;
-  private readonly _backup: string;
-  private readonly _timestamp: Date;
-  private readonly _mnemonicLanguage: MnemonicLanguage;
+  readonly #id: string;
+  readonly #publicKey: X25519RawKey;
+  readonly #publicKeyBase64: string;
+  readonly #fingerprint: string;
+  readonly #backup: string;
+  readonly #timestamp: Date;
+  readonly #mnemonicLanguage: MnemonicLanguage;
 
   readonly #store: KeyStore;
-  private _salt: string;
-  private _label: string;
-  private _kdfVersion: KDF_VERSION;
+  #salt: string;
+  #label: string;
+  #kdfVersion: KDF_VERSION;
 
   /** @experimental derived view over classic:ed25519; cached while unlocked */
   #solanaKeypairMaterial?: SolanaKeypairMaterial;
 
   private constructor(init: MajikKeyInit) {
-    this._id = init.id;
+    this.#id = init.id;
     this.#store = init.store;
     const xPub = init.store.getPublicKey(KeyId.X25519);
-    this._publicKey = { raw: xPub };
-    this._publicKeyBase64 = arrayToBase64(xPub);
-    this._fingerprint = init.fingerprint;
-    this._salt = init.salt;
-    this._backup = init.backup;
-    this._label = init.label || "";
-    this._timestamp = init.timestamp || new Date();
-    this._kdfVersion = init.kdfVersion ?? KDF_VERSION.PBKDF2;
-    this._mnemonicLanguage = init.mnemonicLanguage || "en";
+    this.#publicKey = { raw: xPub };
+    this.#publicKeyBase64 = arrayToBase64(xPub);
+    this.#fingerprint = init.fingerprint;
+    this.#salt = init.salt;
+    this.#backup = init.backup;
+    this.#label = init.label || "";
+    this.#timestamp = init.timestamp || new Date();
+    this.#kdfVersion = init.kdfVersion ?? KDF_VERSION.PBKDF2;
+    this.#mnemonicLanguage = init.mnemonicLanguage || "en";
   }
 
   // ── Getters ─────────────────────────────────────────────────────────────────
 
   get id(): MajikKeyFingerprint {
-    return this._id;
+    return this.#id;
   }
   get fingerprint(): MajikKeyFingerprint {
-    return this._fingerprint;
+    return this.#fingerprint;
   }
   /** X25519 public key. Always available, even when locked. */
   get publicKey(): X25519RawKey {
-    return { ...this._publicKey, raw: this._publicKey.raw.slice() };
+    return { ...this.#publicKey, raw: this.#publicKey.raw.slice() };
   }
   get publicKeyBase64(): MajikKeyAddress {
-    return this._publicKeyBase64;
+    return this.#publicKeyBase64;
   }
   get label(): string {
-    return this._label;
+    return this.#label;
   }
   get mnemonicLanguage(): MnemonicLanguage {
-    return this._mnemonicLanguage;
+    return this.#mnemonicLanguage;
   }
   get backup(): string {
-    return this._backup;
+    return this.#backup;
   }
   get timestamp(): Date {
-    return this._timestamp;
+    return new Date(this.#timestamp.getTime());
   }
   get kdfVersion(): KDF_VERSION {
-    return this._kdfVersion;
+    return this.#kdfVersion;
   }
   get isArgon2id(): boolean {
-    return this._kdfVersion === KDF_VERSION.ARGON2ID;
+    return this.#kdfVersion === KDF_VERSION.ARGON2ID;
   }
   get isLocked(): boolean {
     return !this.#store.isUnlocked;
@@ -925,10 +925,10 @@ export class MajikKey {
     if (passphrase !== undefined)
       MajikKeyValidator.validatePassphrase(passphrase, "Passphrase");
     return {
-      id: this._backup,
+      id: this.#backup,
       seed: seedStringToArray(mnemonic.trim()),
       phrase: passphrase?.trim() || undefined,
-      language: this._mnemonicLanguage,
+      language: this.#mnemonicLanguage,
     };
   }
 
@@ -986,7 +986,7 @@ export class MajikKey {
 
   updateLabel(newLabel: string): this {
     MajikKeyValidator.validateLabel(newLabel);
-    this._label = newLabel || "";
+    this.#label = newLabel || "";
     return this;
   }
 
@@ -1016,7 +1016,7 @@ export class MajikKey {
    */
   async migrate(passphrase: string): Promise<this> {
     MajikKeyValidator.validatePassphrase(passphrase);
-    if (this._kdfVersion === KDF_VERSION.ARGON2ID) return this;
+    if (this.#kdfVersion === KDF_VERSION.ARGON2ID) return this;
     try {
       await this._reencryptAll(passphrase, passphrase);
       return this;
@@ -1068,12 +1068,12 @@ export class MajikKey {
       );
       if (toAdd.length === 0) return [];
 
-      const wordlist = await MajikKey._getWordlist(this._mnemonicLanguage);
+      const wordlist = await MajikKey._getWordlist(this.#mnemonicLanguage);
       if (!validateMnemonic(mnemonic, wordlist)) {
         throw new MajikKeyError("Invalid BIP39 mnemonic phrase");
       }
 
-      salt = new Uint8Array(base64ToArrayBuffer(this._salt));
+      salt = new Uint8Array(base64ToArrayBuffer(this.#salt));
       aesKey = await MajikKey._deriveVaultKey(passphrase, salt);
       seed64 = await mnemonicToSeed(mnemonic);
 
@@ -1096,7 +1096,7 @@ export class MajikKey {
         !equalBytesConstantTime(identity.publicKey, x25519Slot.publicKey) ||
         !verifiedSecret ||
         !equalBytesConstantTime(identity.secretKey, verifiedSecret) ||
-        fingerprintFromPublicRaw(identity.publicKey) !== this._fingerprint
+        fingerprintFromPublicRaw(identity.publicKey) !== this.#fingerprint
       ) {
         throw new MajikKeyError(
           "That mnemonic does not belong to this account",
@@ -1214,7 +1214,7 @@ export class MajikKey {
       MajikKeyValidator.validateMnemonic(mnemonic);
       MajikKeyValidator.validatePassphrase(passphrase);
 
-      const wordlist = await MajikKey._getWordlist(this._mnemonicLanguage);
+      const wordlist = await MajikKey._getWordlist(this.#mnemonicLanguage);
       if (!validateMnemonic(mnemonic, wordlist)) {
         throw new MajikKeyError("Invalid BIP39 mnemonic phrase");
       }
@@ -1233,7 +1233,7 @@ export class MajikKey {
         !identity ||
         !x25519Slot ||
         !equalBytesConstantTime(identity.publicKey, x25519Slot.publicKey) ||
-        fingerprintFromPublicRaw(identity.publicKey) !== this._fingerprint
+        fingerprintFromPublicRaw(identity.publicKey) !== this.#fingerprint
       ) {
         throw new MajikKeyError(
           "That recovery phrase does not belong to this account",
@@ -1254,7 +1254,7 @@ export class MajikKey {
         );
       }
 
-      salt = new Uint8Array(base64ToArrayBuffer(this._salt));
+      salt = new Uint8Array(base64ToArrayBuffer(this.#salt));
       aesKey = await MajikKey._deriveVaultKey(
         passphrase,
         salt,
@@ -1342,14 +1342,14 @@ export class MajikKey {
         throw new MajikKeyError("MajikKey is already unlocked");
       MajikKeyValidator.validatePassphrase(passphrase);
 
-      const salt = new Uint8Array(base64ToArrayBuffer(this._salt));
+      const salt = new Uint8Array(base64ToArrayBuffer(this.#salt));
       const primaryKey = await MajikKey._deriveVaultKey(
         passphrase,
         salt,
-        this._kdfVersion,
+        this.#kdfVersion,
       );
       let argonKey: Uint8Array | undefined =
-        this._kdfVersion === KDF_VERSION.ARGON2ID ? primaryKey : undefined;
+        this.#kdfVersion === KDF_VERSION.ARGON2ID ? primaryKey : undefined;
       try {
         if (!argonKey && this._hasNonX25519Blobs())
           argonKey = await MajikKey._deriveVaultKey(
@@ -1377,11 +1377,11 @@ export class MajikKey {
 
   async verify(passphrase: string): Promise<boolean> {
     try {
-      const salt = new Uint8Array(base64ToArrayBuffer(this._salt));
+      const salt = new Uint8Array(base64ToArrayBuffer(this.#salt));
       const key = await MajikKey._deriveVaultKey(
         passphrase,
         salt,
-        this._kdfVersion,
+        this.#kdfVersion,
       );
       let plaintext: Uint8Array | undefined;
       let validated: ReturnType<typeof validateKeypairInput> | undefined;
@@ -1459,7 +1459,7 @@ export class MajikKey {
     currentPassphrase: string,
     newPassphrase: string,
   ): Promise<void> {
-    const oldSalt = new Uint8Array(base64ToArrayBuffer(this._salt));
+    const oldSalt = new Uint8Array(base64ToArrayBuffer(this.#salt));
     const newSalt = generateRandomBytes(SALT_SIZE);
     let oldPrimary: Uint8Array | undefined;
     let oldArgon: Uint8Array | undefined;
@@ -1468,10 +1468,10 @@ export class MajikKey {
       oldPrimary = await MajikKey._deriveVaultKey(
         currentPassphrase,
         oldSalt,
-        this._kdfVersion,
+        this.#kdfVersion,
       );
       oldArgon =
-        this._kdfVersion === KDF_VERSION.ARGON2ID ? oldPrimary : undefined;
+        this.#kdfVersion === KDF_VERSION.ARGON2ID ? oldPrimary : undefined;
       if (!oldArgon && this._hasNonX25519Blobs())
         oldArgon = await MajikKey._deriveVaultKey(
           currentPassphrase,
@@ -1489,8 +1489,8 @@ export class MajikKey {
         newKey,
       );
       this.#store.commitReseal(blobs);
-      this._salt = arrayToBase64(newSalt);
-      this._kdfVersion = KDF_VERSION.ARGON2ID;
+      this.#salt = arrayToBase64(newSalt);
+      this.#kdfVersion = KDF_VERSION.ARGON2ID;
     } finally {
       if (oldPrimary) secureFill.call(oldPrimary, 0);
       if (oldArgon && oldArgon !== oldPrimary) secureFill.call(oldArgon, 0);
@@ -1510,15 +1510,15 @@ export class MajikKey {
   toJSON(options?: MajikKeyToJSONOptions | string): MajikKeyJSON {
     const legacy = !(typeof options === "object" && options?.legacy === false);
     return {
-      id: this._id,
-      label: this._label,
-      publicKey: this._publicKeyBase64,
-      fingerprint: this._fingerprint,
-      salt: this._salt,
-      backup: this._backup,
-      timestamp: this._timestamp.toISOString(),
-      kdfVersion: this._kdfVersion,
-      mnemonicLanguage: this._mnemonicLanguage,
+      id: this.#id,
+      label: this.#label,
+      publicKey: this.#publicKeyBase64,
+      fingerprint: this.#fingerprint,
+      salt: this.#salt,
+      backup: this.#backup,
+      timestamp: this.#timestamp.toISOString(),
+      kdfVersion: this.#kdfVersion,
+      mnemonicLanguage: this.#mnemonicLanguage,
       keysVersion: KEYS_VERSION,
       keys: this.#store.toEntries(),
       ...(legacy ? this.#store.toLegacyJSON() : {}),
@@ -1598,10 +1598,10 @@ export class MajikKey {
       | undefined;
 
     return new ContactClass({
-      id: this._id,
-      publicKey: { ...this._publicKey, raw: this._publicKey.raw.slice() },
-      fingerprint: this._fingerprint,
-      meta: { label: this._label, ...initialMeta },
+      id: this.#id,
+      publicKey: { ...this.#publicKey, raw: this.#publicKey.raw.slice() },
+      fingerprint: this.#fingerprint,
+      meta: { label: this.#label, ...initialMeta },
       mlKey: arrayToBase64(this.mlKemPublicKey),
       edPublicKeyBase64: this.edPublicKey
         ? arrayToBase64(this.edPublicKey)
@@ -1619,13 +1619,13 @@ export class MajikKey {
       );
     const blob = this.#store.slot(KeyId.X25519)!.encryptedSecretKey!;
     return {
-      id: this._id,
-      publicKey: { ...this._publicKey, raw: this._publicKey.raw.slice() },
-      fingerprint: this._fingerprint,
+      id: this.#id,
+      publicKey: { ...this.#publicKey, raw: this.#publicKey.raw.slice() },
+      fingerprint: this.#fingerprint,
       privateKey: { raw: this._requireSecret(KeyId.X25519) },
       encryptedPrivateKey: blob.slice().buffer as ArrayBuffer,
-      salt: this._salt,
-      kdfVersion: this._kdfVersion,
+      salt: this.#salt,
+      kdfVersion: this.#kdfVersion,
       mlKemPublicKey: this.mlKemPublicKey,
       mlKemSecretKey: this.mlKemSecretKey,
       edPublicKey: this.edPublicKey,
@@ -1643,13 +1643,13 @@ export class MajikKey {
         "Cannot convert locked MajikKey to SerializedIdentity. Unlock first.",
       );
     return {
-      id: this._id,
-      publicKey: this._publicKeyBase64,
-      fingerprint: this._fingerprint,
+      id: this.#id,
+      publicKey: this.#publicKeyBase64,
+      fingerprint: this.#fingerprint,
       encryptedPrivateKey: arrayToBase64(
         this.#store.slot(KeyId.X25519)!.encryptedSecretKey!,
       ),
-      salt: this._salt,
+      salt: this.#salt,
     };
   }
 
@@ -1675,9 +1675,9 @@ export class MajikKey {
     MajikKeyValidator.validateMnemonic(mnemonic);
     return MajikKey._exportMnemonicBackup(
       {
-        id: this._id,
-        fingerprint: this._fingerprint,
-        publicRaw: this._publicKey.raw,
+        id: this.#id,
+        fingerprint: this.#fingerprint,
+        publicRaw: this.#publicKey.raw,
         privateRaw: this._requireSecret(KeyId.X25519),
       },
       mnemonic,
