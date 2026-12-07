@@ -1828,11 +1828,12 @@ export class MajikKey {
     ids: readonly KeyId[],
   ) {
     const seed64 = await mnemonicToSeed(mnemonic);
-    const salt = generateRandomBytes(SALT_SIZE);
+    let salt: Uint8Array | undefined;
     let derived: ReturnType<typeof deriveKeys> | undefined;
     let aesKey: Uint8Array | undefined;
 
     try {
+      salt = generateRandomBytes(SALT_SIZE);
       derived = deriveKeys(seed64, ids);
       aesKey = await MajikKey._deriveVaultKey(passphrase, salt);
 
@@ -1847,7 +1848,7 @@ export class MajikKey {
       };
     } finally {
       secureFill.call(seed64, 0);
-      secureFill.call(salt, 0);
+      if (salt) secureFill.call(salt, 0);
       if (aesKey) secureFill.call(aesKey, 0);
       for (const pair of derived?.values() ?? []) {
         secureFill.call(pair.secretKey, 0);
