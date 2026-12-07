@@ -794,7 +794,9 @@ export class MajikKey {
         }
       }
 
-      const store = Array.isArray(anyParsed.keys)
+      const hasRegistry = Array.isArray(anyParsed.keys);
+      if (hasRegistry) MajikKey._validateRegistryJSON(anyParsed);
+      const store = hasRegistry
         ? KeyStore.fromEntries(anyParsed.keys as any)
         : KeyStore.fromLegacyJSON(anyParsed as any);
       if (

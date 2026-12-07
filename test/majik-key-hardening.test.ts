@@ -802,6 +802,12 @@ describe("MajikKey — hardening / adversarial coverage", () => {
       expect(snapshot(restored)).toEqual(snapshot(fullKey));
     });
 
+    it("rejects unsupported registry versions in dangerous imports", () => {
+      const exported: any = fullKey.toDangerousJSON();
+      exported.keysVersion = 999;
+      expect(() => MajikKey.fromDangerousJSON(exported)).toThrow(/Upgrade the library/);
+    });
+
     it("rejects dangerous imports whose raw secret does not match the stored public key", () => {
       const exported: any = fullKey.toDangerousJSON();
       const substitutedSecret = arrayToBase64(new Uint8Array(32).fill(7));
