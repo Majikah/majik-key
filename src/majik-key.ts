@@ -1814,27 +1814,30 @@ export class MajikKey {
     ids: readonly KeyId[],
   ) {
     const seed64 = await mnemonicToSeed(mnemonic);
-    let derived;
+    const salt = generateRandomBytes(SALT_SIZE);
+    let derived: ReturnType<typeof deriveKeys> | undefined;
+    let aesKey: Uint8Array | undefined;
+
     try {
       derived = deriveKeys(seed64, ids);
-    } finally {
-      secureFill.call(seed64, 0);
-    }
+      aesKey = await MajikKey._deriveVaultKey(passphrase, salt);
 
-    const salt = generateRandomBytes(SALT_SIZE);
-    const aesKey = await MajikKey._deriveVaultKey(passphrase, salt);
-    try {
       const store = KeyStore.fromDerived(derived, aesKey);
       const x = derived.get(KeyId.X25519)!;
       return {
         store,
         salt: arrayToBase64(salt),
         fingerprint: fingerprintFromPublicRaw(x.publicKey),
-        xPublic: x.publicKey,
-        xSecret: x.secretKey,
+        xPublic: new Uint8Array(x.publicKey),
+        xSecret: new Uint8Array(x.secretKey),
       };
     } finally {
-      secureFill.call(aesKey, 0);
+      secureFill.call(seed64, 0);
+      secureFill.call(salt, 0);
+      if (aesKey) secureFill.call(aesKey, 0);
+      for (const pair of derived?.values() ?? []) {
+        secureFill.call(pair.secretKey, 0);
+      }
     }
   }
 
