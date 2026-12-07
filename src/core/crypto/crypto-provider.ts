@@ -70,7 +70,12 @@ export function aesGcmDecrypt(
   const aes = new AES(keyBytes);
   const gcm = new GCM(aes);
   const result = gcm.open(iv, ciphertext);
-  return result ? result.slice() : null;
+  if (!result) return null;
+  try {
+    return new Uint8Array(result);
+  } finally {
+    secureFill.call(result, 0);
+  }
 }
 
 // ─── WASM-first Argon2id with @noble/hashes fallback ─────────────────────────
@@ -179,11 +184,13 @@ export async function deriveKeyFromPassphraseArgon2(
   salt: Uint8Array,
 ): Promise<Uint8Array> {
   const pw = new TextEncoder().encode(passphrase);
+  let result: Uint8Array | undefined;
   try {
-    const result = await _argon2id(pw, salt, KDF_PROFILES.VAULT_ARGON2ID_V2);
-    return result.slice();
+    result = await _argon2id(pw, salt, KDF_PROFILES.VAULT_ARGON2ID_V2);
+    return new Uint8Array(result);
   } finally {
     secureFill.call(pw, 0);
+    if (result) secureFill.call(result, 0);
   }
 }
 /**
@@ -199,11 +206,13 @@ export async function deriveKeyFromMnemonicArgon2(
   salt: Uint8Array,
 ): Promise<Uint8Array> {
   const m = new TextEncoder().encode(mnemonic);
+  let result: Uint8Array | undefined;
   try {
-    const result = await _argon2id(m, salt, KDF_PROFILES.BACKUP_ARGON2ID_V2);
-    return result.slice(); // ← force a copy out of WASM memory
+    result = await _argon2id(m, salt, KDF_PROFILES.BACKUP_ARGON2ID_V2);
+    return new Uint8Array(result); // Detach from the WASM/native result buffer.
   } finally {
     secureFill.call(m, 0);
+    if (result) secureFill.call(result, 0);
   }
 }
 
