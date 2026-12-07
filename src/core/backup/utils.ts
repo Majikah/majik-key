@@ -12,6 +12,7 @@ import { MissingOptionalDependencyError } from "./error.js";
 // In plain-Node consumers (CLI, MCP server) it genuinely defers
 // resolution to runtime, and throws the typed error below if absent.
 
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let _jszip: any | null = null;
 
@@ -61,13 +62,80 @@ export function looksLikeZip(bytes: Uint8Array): boolean {
 // Encoding helpers
 // ────────────────────────────────────────────────────────────────
 
+/**
+ * Returns whether a code point is ECMAScript whitespace or a line
+ * terminator (the same set consumed by the former `\s` expression).
+ */
+function isWhitespaceCodePoint(codePoint: number): boolean {
+  return (
+    (codePoint >= 0x09 && codePoint <= 0x0d) ||
+    codePoint === 0x20 ||
+    codePoint === 0x00a0 ||
+    codePoint === 0x1680 ||
+    (codePoint >= 0x2000 && codePoint <= 0x200a) ||
+    codePoint === 0x2028 ||
+    codePoint === 0x2029 ||
+    codePoint === 0x202f ||
+    codePoint === 0x205f ||
+    codePoint === 0x3000 ||
+    codePoint === 0xfeff
+  );
+}
 
+/**
+ * Sanitizes a filename without regular expressions.
+ *
+ * The single pass is linear in the input length and preserves the
+ * previous behavior: replace Windows-reserved/C0-control characters,
+ * collapse whitespace, trim it, and remove trailing dots/spaces.
+ */
 export function toSafeFileName(value: string): string {
-  return value
-    .replace(/[<>:"/\\|?*\x00-\x1F]/g, "-")
-    .replace(/\s+/g, " ")
-    .trim()
-    .replace(/[. ]+$/, "");
+  const output: string[] = [];
+  let pendingWhitespace = false;
+
+  for (const character of value) {
+    const codePoint = character.codePointAt(0) ?? 0;
+
+    // Match the original replacement order: C0 controls (including
+    // tabs and newlines) become hyphens before whitespace is handled.
+    const isForbidden =
+      codePoint <= 0x1f ||
+      character === "<" ||
+      character === ">" ||
+      character === ":" ||
+      character === '"' ||
+      character === "/" ||
+      character === "\\" ||
+      character === "|" ||
+      character === "?" ||
+      character === "*";
+
+    if (isForbidden) {
+      if (pendingWhitespace && output.length > 0) output.push(" ");
+      pendingWhitespace = false;
+      output.push("-");
+      continue;
+    }
+
+    if (isWhitespaceCodePoint(codePoint)) {
+      pendingWhitespace = output.length > 0;
+      continue;
+    }
+
+    if (pendingWhitespace) output.push(" ");
+    pendingWhitespace = false;
+    output.push(character);
+  }
+
+  // A pending whitespace run at end-of-input is intentionally omitted,
+  // matching String.prototype.trim(). Then remove trailing dots/spaces.
+  while (output.length > 0) {
+    const last = output[output.length - 1];
+    if (last !== "." && last !== " ") break;
+    output.pop();
+  }
+
+  return output.join("");
 }
 
 // ────────────────────────────────────────────────────────────────

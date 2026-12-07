@@ -30,6 +30,8 @@ import {
   InvalidBackupPNGError,
 } from "../../src/core/backup";
 import { MnemonicJSON } from "../../src/core/types";
+import { validateMnemonic } from "@scure/bip39";
+import { wordlist as englishWordlist } from "@scure/bip39/wordlists/english.js";
 
 const TIMEOUT = 60_000;
 // Real Argon2id derivation (via MajikKey.create/fromMnemonicJSON) is
@@ -560,12 +562,23 @@ describe("MajikKeyBackup", () => {
       it(
         "MajikKeyBackup itself still accepts a checksum-invalid seed (shape-only validation) — the checksum failure surfaces one layer up",
         async () => {
+          // Pick a word from the actual English BIP-39 wordlist that
+          // makes this exact phrase fail checksum validation. Replacing
+          // the final word with a fixed value (such as "abandon") is
+          // probabilistic: it can occasionally produce another valid
+          // mnemonic for a particular 11-word prefix.
+          const seedPrefix = mnemonicJson.seed.slice(0, -1);
+          const checksumInvalidWord = englishWordlist.find(
+            (word) =>
+              !validateMnemonic([...seedPrefix, word].join(" "), englishWordlist),
+          );
+          expect(checksumInvalidWord).toBeDefined();
+
           const tamperedJson: MnemonicJSON = {
             ...mnemonicJson,
-            // Corrupt the final (checksum) word — still a well-formed
-            // array of non-empty words, so MajikKeyBackup's shape
-            // validator has no reason to reject it.
-            seed: [...mnemonicJson.seed.slice(0, -1), "abandon"],
+            // The selected word is still a valid BIP-39 dictionary word,
+            // and the seed retains its shape, but its checksum is invalid.
+            seed: [...seedPrefix, checksumInvalidWord!],
           };
 
           const backup = MajikKeyBackup.fromJSON(tamperedJson);
