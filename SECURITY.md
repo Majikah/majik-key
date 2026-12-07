@@ -320,7 +320,7 @@ Documented honestly, so you can design around them:
 
 * **No cryptographic guarantee against a compromised host.** If an attacker already controls the process, the operating system, or the user's runtime with sufficient privilege, Majik Key cannot provide a meaningful confidentiality boundary for keys while they are in use.
 
-* **Pre-1.0 API stability.** Until `1.0.0`, minor releases may include breaking changes, including changes to experimental or security-relevant APIs. Review release notes carefully when upgrading.
+* **Post-1.0 API stability.** The published package follows semantic versioning: breaking public API or serialized-format changes require a major release and an explicit migration path. Experimental algorithms and APIs may evolve, but their identifiers and compatibility status are documented and must not be silently repurposed.
 
 ---
 
