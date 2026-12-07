@@ -6,14 +6,14 @@
  * `status` / `implemented` in registry.ts.
  */
 
-export const KeyFamily = {
+export const KeyFamily = Object.freeze({
   CLASSIC: "classic",
   PQ: "pq",
   WEB3: "web3",
-} as const;
+} as const);
 export type KeyFamily = (typeof KeyFamily)[keyof typeof KeyFamily];
 
-export const KeyId = {
+export const KeyId = Object.freeze({
   // ── classic ──
   X25519: "classic:x25519",
   ED25519: "classic:ed25519",
@@ -62,16 +62,16 @@ export const KeyId = {
   BTC: "web3:btc", // Majik domain-separated path (legacy default)
   ETH: "web3:eth", // standard BIP-44 m/44'/60'/0'/0/0
   SOL: "web3:sol", // derived view over classic:ed25519
-} as const;
+} as const);
 export type KeyId = (typeof KeyId)[keyof typeof KeyId];
 
 /** Keys every account must hold from this version on (backward-compat baseline). */
-export const CORE_KEYS = [
+export const CORE_KEYS = Object.freeze([
   KeyId.X25519,
   KeyId.ED25519,
   KeyId.ML_KEM_768,
   KeyId.ML_DSA_87,
-] as const satisfies readonly KeyId[];
+] as const satisfies readonly KeyId[]);
 
 export function keyFamilyOf(id: KeyId): KeyFamily {
   return id.split(":")[0] as KeyFamily;
