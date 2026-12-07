@@ -660,6 +660,13 @@ export class MajikKey {
         });
       }
 
+      const identitySlot = store.slot(KeyId.X25519);
+      if (!identitySlot?.encryptedSecretKey) {
+        throw new MajikKeyError(
+          "Invalid MajikKey JSON: classic:x25519 must include its encrypted private key",
+        );
+      }
+
       const actualFingerprint = fingerprintFromPublicRaw(store.getPublicKey(KeyId.X25519));
       if (actualFingerprint !== base.fingerprint) {
         throw new MajikKeyError(
