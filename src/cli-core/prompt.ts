@@ -26,6 +26,7 @@ export function isInteractive(): boolean {
 }
 
 const ANSI_ESCAPE = /\u001b\[[0-9;]*[A-Za-z~]/g;
+const MAX_HIDDEN_INPUT_CHARS = 4096;
 
 /** Read one line from the terminal without echoing it. */
 export function readHidden(message: string): Promise<string> {
@@ -75,6 +76,17 @@ export function readHidden(message: string): Promise<string> {
 
         if (character < " ") {
           continue;
+        }
+
+        if (value.length >= MAX_HIDDEN_INPUT_CHARS) {
+          value = "";
+          cleanup();
+          reject(
+            new CliError(
+              `Secret input exceeds the ${MAX_HIDDEN_INPUT_CHARS}-character limit.`,
+            ),
+          );
+          return;
         }
 
         value += character;
@@ -203,7 +215,14 @@ export function normalizeMnemonic(raw: string): string {
 const VALID_WORD_COUNTS = new Set([12, 15, 18, 21, 24]);
 
 export function assertMnemonicShape(mnemonic: string): void {
-  const count = mnemonic === "" ? 0 : mnemonic.split(" ").length;
+  if (mnemonic.length > MAX_HIDDEN_INPUT_CHARS) {
+    throw new CliError("Recovery phrase exceeds the maximum input length.");
+  }
+  const words = mnemonic === "" ? [] : mnemonic.split(" ");
+  const count = words.length;
+  if (words.some((word) => word.length === 0 || word.length > 64)) {
+    throw new CliError("Recovery phrase contains an empty or oversized word.");
+  }
 
   if (!VALID_WORD_COUNTS.has(count)) {
     throw new CliError(
@@ -218,6 +237,11 @@ export async function promptMnemonic(
 ): Promise<string> {
   const fromEnv = envValue(ENV_MNEMONIC);
 
+  if (fromEnv === undefined && !isInteractive()) {
+    throw new CliError(
+      "A recovery phrase is required. Set MAJIK_KEY_MNEMONIC or supply --mnemonic-file <path>.",
+    );
+  }
   const raw = fromEnv ?? (await readHidden(message));
   const mnemonic = normalizeMnemonic(raw);
 

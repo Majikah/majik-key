@@ -66,7 +66,10 @@ const LEGACY_FIELDS: ReadonlyArray<
   [KeyId.BTC, "btcPublicKey", "encryptedBtcSecretKey"],
 ];
 
-const zero = (u?: Uint8Array) => u?.fill(0);
+const secureFill = Uint8Array.prototype.fill;
+const zero = (u?: Uint8Array) => {
+  if (u) secureFill.call(u, 0);
+};
 
 export class KeyStore {
   private readonly slots = new Map<KeyId, KeySlot>();
@@ -85,16 +88,23 @@ export class KeyStore {
   }
 
   static open(aesKey: Uint8Array, blob: Uint8Array, label: string): Uint8Array {
-    const plain = aesGcmDecrypt(
-      aesKey,
-      blob.slice(0, IV_LENGTH),
-      blob.slice(IV_LENGTH),
-    );
-    if (!plain)
-      throw new MajikKeyError(
-        `Failed to decrypt ${label} — incorrect passphrase or corrupted data`,
-      );
-    return plain;
+    if (!(blob instanceof Uint8Array) || blob.length < IV_LENGTH + 16) {
+      throw new MajikKeyError(`Invalid encrypted blob for ${label}`);
+    }
+
+    const iv = Uint8Array.prototype.slice.call(blob, 0, IV_LENGTH) as Uint8Array;
+    const ciphertext = Uint8Array.prototype.slice.call(blob, IV_LENGTH) as Uint8Array;
+    try {
+      const plain = aesGcmDecrypt(aesKey, iv, ciphertext);
+      if (!plain)
+        throw new MajikKeyError(
+          `Failed to decrypt ${label} — incorrect passphrase or corrupted data`,
+        );
+      return plain;
+    } finally {
+      zero(iv);
+      zero(ciphertext);
+    }
   }
 
   // ── construction ──────────────────────────────────────────────────────────
@@ -121,16 +131,86 @@ export class KeyStore {
 
   /** From the new `keys` JSON field. Unknown ids are preserved opaquely. */
   static fromEntries(entries: readonly KeyEntryJSON[]): KeyStore {
+    if (!Array.isArray(entries) || entries.length > 64) {
+      throw new MajikKeyError("Invalid key registry: expected at most 64 entries");
+    }
     const store = new KeyStore();
     const seen = new Set<string>();
-    for (const e of entries) {
-      if (!e || typeof e.id !== "string" || typeof e.publicKey !== "string")
+    for (let index = 0; index < entries.length; index++) {
+      const entryDescriptor = Object.getOwnPropertyDescriptor(entries, String(index));
+      if (!entryDescriptor || !("value" in entryDescriptor)) {
+        throw new MajikKeyError("Invalid key registry: entries must be dense data values");
+      }
+      const e = entryDescriptor.value as KeyEntryJSON;
+      if (
+        !e ||
+        typeof e !== "object" ||
+        Array.isArray(e) ||
+        (Object.getPrototypeOf(e) !== Object.prototype && Object.getPrototypeOf(e) !== null)
+      ) {
         throw new MajikKeyError("Invalid key entry in `keys`");
+      }
+      const descriptors = Object.getOwnPropertyDescriptors(e);
+      if (Reflect.ownKeys(descriptors).some((key) =>
+        typeof key !== "string" || !("value" in descriptors[key as string]!),
+      )) {
+        throw new MajikKeyError("Invalid key entry: accessors and symbol properties are not allowed");
+      }
+      if (
+        typeof e.id !== "string" || e.id.length === 0 || e.id.length > 128 ||
+        typeof e.publicKey !== "string" || e.publicKey.length === 0 || e.publicKey.length > 64 * 1024 ||
+        (e.encryptedSecretKey !== undefined &&
+          (typeof e.encryptedSecretKey !== "string" ||
+            e.encryptedSecretKey.length === 0 ||
+            e.encryptedSecretKey.length > 64 * 1024))
+      ) {
+        throw new MajikKeyError("Invalid or oversized key entry in `keys`");
+      }
+      if (
+        !e.derivation ||
+        typeof e.derivation !== "object" ||
+        Array.isArray(e.derivation) ||
+        (Object.getPrototypeOf(e.derivation) !== Object.prototype &&
+          Object.getPrototypeOf(e.derivation) !== null)
+      ) {
+        throw new MajikKeyError(`Invalid derivation metadata for key "${e.id}"`);
+      }
+      const derivationDescriptors = Object.getOwnPropertyDescriptors(e.derivation);
+      if (Reflect.ownKeys(derivationDescriptors).some((key) =>
+        typeof key !== "string" || !("value" in derivationDescriptors[key as string]!),
+      )) {
+        throw new MajikKeyError("Invalid derivation metadata: accessors are not allowed");
+      }
+      if (
+        typeof e.derivation.scheme !== "string" ||
+        e.derivation.scheme.length === 0 ||
+        e.derivation.scheme.length > 128 ||
+        !Number.isSafeInteger(e.derivation.version) ||
+        e.derivation.version < 1
+      ) {
+        throw new MajikKeyError(`Invalid derivation metadata for key "${e.id}"`);
+      }
+      for (const field of ["info", "path", "note"] as const) {
+        const value = e.derivation[field];
+        if (value !== undefined && (typeof value !== "string" || value.length > 1024)) {
+          throw new MajikKeyError(`Invalid derivation metadata field "${field}"`);
+        }
+      }
+      if (e.createdAt !== undefined &&
+        (typeof e.createdAt !== "string" || e.createdAt.length > 64)) {
+        throw new MajikKeyError(`Invalid createdAt metadata for key "${e.id}"`);
+      }
       if (seen.has(e.id))
         throw new MajikKeyError(`Duplicate key entry "${e.id}"`);
       seen.add(e.id);
       if (!getAlgorithm(e.id)) {
-        store.opaque.push(e); // from a newer version: keep, don't interpret
+        store.opaque.push({
+          id: e.id,
+          publicKey: e.publicKey,
+          encryptedSecretKey: e.encryptedSecretKey,
+          derivation: { ...e.derivation },
+          createdAt: e.createdAt,
+        }); // from a newer version: preserve bounded data without retaining caller objects
         continue;
       }
       store.slots.set(e.id as KeyId, {
@@ -301,11 +381,27 @@ export class KeyStore {
       this.slots.get(id)!.encryptedSecretKey = blob;
   }
 
-  /** Add keys after the fact (addKeys()). Caller has already sealed `secretKey`. */
+  /** Add one key after the caller has sealed its secret material. */
   add(slot: KeySlot): void {
-    if (this.slots.has(slot.id))
-      throw new MajikKeyError(`"${slot.id}" already exists on this account`);
-    this.slots.set(slot.id, slot);
+    this.addMany([slot]);
+  }
+
+  /**
+   * Atomically admit a staged batch. Every id is checked before the first
+   * mutation, so duplicate ids cannot leave a partially extended registry.
+   */
+  addMany(slots: readonly KeySlot[]): void {
+    const incoming = new Set<KeyId>();
+    for (const slot of slots) {
+      if (!slot || typeof slot !== "object" || !getAlgorithm(slot.id)) {
+        throw new MajikKeyError("Invalid key slot");
+      }
+      if (incoming.has(slot.id) || this.slots.has(slot.id)) {
+        throw new MajikKeyError(`"${slot.id}" already exists on this account`);
+      }
+      incoming.add(slot.id);
+    }
+    for (const slot of slots) this.slots.set(slot.id, slot);
   }
 
   // ── serialization ─────────────────────────────────────────────────────────

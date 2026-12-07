@@ -8,19 +8,15 @@
  * the caller explicitly opts in.
  */
 
-import {
-  mkdir,
-  readFile,
-  rename,
-  stat,
-  writeFile,
-  chmod,
-  rm,
-} from "node:fs/promises";
+import { mkdir, open, rename, stat, rm } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import { basename, dirname, extname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { CliError } from "./errors.js";
+
+export const MAX_CLI_INPUT_BYTES = 32 * 1024 * 1024;
+const MAX_STDIN_LINE_BYTES = 16 * 1024;
 
 export function resolveCliPath(path: string): string {
   return resolve(process.cwd(), path);
@@ -43,10 +39,38 @@ export async function isDirectory(path: string): Promise<boolean> {
   }
 }
 
-export async function readBytes(path: string): Promise<Uint8Array> {
+export async function readBytes(
+  path: string,
+  maxBytes = MAX_CLI_INPUT_BYTES,
+): Promise<Uint8Array> {
+  if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0 || maxBytes > MAX_CLI_INPUT_BYTES) {
+    throw new CliError("Invalid file input size limit");
+  }
+  let handle: Awaited<ReturnType<typeof open>> | undefined;
   try {
-    return new Uint8Array(await readFile(path));
+    handle = await open(path, "r");
+    const info = await handle.stat();
+    if (!info.isFile()) {
+      throw new CliError(`Cannot read "${path}": expected a regular file`);
+    }
+    if (!Number.isSafeInteger(info.size) || info.size < 0 || info.size > maxBytes) {
+      throw new CliError(
+        `Cannot read "${path}": file exceeds the ${maxBytes}-byte input limit`,
+      );
+    }
+
+    // Read no more than the size observed by fstat. A file that grows while
+    // being read cannot make this operation allocate beyond the fixed cap.
+    const data = Buffer.alloc(info.size);
+    let offset = 0;
+    while (offset < info.size) {
+      const result = await handle.read(data, offset, info.size - offset, offset);
+      if (result.bytesRead === 0) break;
+      offset += result.bytesRead;
+    }
+    return new Uint8Array(data.subarray(0, offset));
   } catch (error) {
+    if (error instanceof CliError) throw error;
     throw new CliError(
       `Cannot read "${path}": ${
         (error as NodeJS.ErrnoException).code === "ENOENT"
@@ -56,15 +80,23 @@ export async function readBytes(path: string): Promise<Uint8Array> {
             : String(error)
       }`,
     );
+  } finally {
+    await handle?.close().catch(() => undefined);
   }
 }
 
-export async function readText(path: string): Promise<string> {
-  return new TextDecoder("utf-8").decode(await readBytes(path));
+export async function readText(
+  path: string,
+  maxBytes = MAX_CLI_INPUT_BYTES,
+): Promise<string> {
+  return new TextDecoder("utf-8").decode(await readBytes(path, maxBytes));
 }
 
-export async function readJsonFile<T = unknown>(path: string): Promise<T> {
-  const text = await readText(path);
+export async function readJsonFile<T = unknown>(
+  path: string,
+  maxBytes = MAX_CLI_INPUT_BYTES,
+): Promise<T> {
+  const text = await readText(path, maxBytes);
 
   try {
     return JSON.parse(text) as T;
@@ -93,26 +125,41 @@ export async function writeSecureFile(
   await mkdir(dirname(path), { recursive: true });
 
   if (!overwrite) {
+    let handle: Awaited<ReturnType<typeof open>> | undefined;
+    let created = false;
     try {
-      await writeFile(path, data, { flag: "wx", mode: 0o600 });
+      // O_EXCL prevents replacing an existing file or following a symlink.
+      handle = await open(path, "wx", 0o600);
+      created = true;
+      await handle.writeFile(data);
+      await handle.sync();
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "EEXIST") {
         throw new CliError(
           `Output already exists: "${path}". Use --overwrite to replace it.`,
         );
       }
+      if (created) await rm(path, { force: true }).catch(() => undefined);
       throw error;
+    } finally {
+      await handle?.close().catch(() => undefined);
     }
     return;
   }
 
-  const temp = `${path}.${process.pid}.tmp`;
-
+  // A cryptographically random sibling name plus exclusive open prevents a
+  // pre-created symlink/temp-file from redirecting sensitive output.
+  const temp = resolve(dirname(path), `.${basename(path)}.${randomUUID()}.tmp`);
+  let handle: Awaited<ReturnType<typeof open>> | undefined;
   try {
-    await writeFile(temp, data, { mode: 0o600 });
-    await chmod(temp, 0o600).catch(() => undefined);
+    handle = await open(temp, "wx", 0o600);
+    await handle.writeFile(data);
+    await handle.sync();
+    await handle.close();
+    handle = undefined;
     await rename(temp, path);
   } catch (error) {
+    await handle?.close().catch(() => undefined);
     await rm(temp, { force: true }).catch(() => undefined);
     throw error;
   }
@@ -172,20 +219,26 @@ export function shortFingerprint(fingerprint: string, length = 8): string {
  */
 export async function readStdinLine(): Promise<string> {
   const chunks: Buffer[] = [];
+  let total = 0;
 
   for await (const chunk of process.stdin) {
-    chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : chunk);
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    const newline = buffer.indexOf(0x0a);
+    const linePart = newline >= 0 ? buffer.subarray(0, newline) : buffer;
+    total += linePart.length;
 
-    // Stop at the first newline so a long-lived pipe doesn't hang us.
-    if (Buffer.concat(chunks).includes(0x0a)) {
-      break;
+    if (total > MAX_STDIN_LINE_BYTES) {
+      throw new CliError(
+        `Standard input line exceeds the ${MAX_STDIN_LINE_BYTES}-byte limit.`,
+      );
     }
+
+    if (linePart.length > 0) chunks.push(linePart);
+    if (newline >= 0) break;
   }
 
-  const text = Buffer.concat(chunks).toString("utf8");
-  const firstLine = text.split(/\r?\n/, 1)[0] ?? "";
-
-  return firstLine;
+  // Concatenate only once; never repeatedly copy an attacker-controlled stream.
+  return Buffer.concat(chunks, total).toString("utf8").replace(/\r$/, "");
 }
 
 export async function getPackageVersion(): Promise<string> {

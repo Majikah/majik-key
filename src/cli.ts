@@ -590,13 +590,15 @@ Examples:
     .option("--overwrite", "Replace the output file if it exists.")
     .option("--format <format>", "Input keypair format (auto-detected from .cbor otherwise).")
     .option("--passphrase-stdin", "Read the destination account passphrase from stdin.")
+    .option("--mnemonic-file <path>", "Read the account recovery phrase from a text or MnemonicJSON file.")
     .option("--json", "Emit machine-readable JSON.")
     .action(async (input: string, keypairFile: string, options: RawOptions) => {
       await exec(
         () => runKeypairImport({
           input, keypair: keypairFile, format: options.format,
           output: options.output, overwrite: Boolean(options.overwrite),
-          passphraseStdin: Boolean(options.passphraseStdin), json: Boolean(options.json),
+          passphraseStdin: Boolean(options.passphraseStdin),
+          mnemonicFile: options.mnemonicFile, json: Boolean(options.json),
         }),
         Boolean(options.json),
       );

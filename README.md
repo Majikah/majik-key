@@ -653,7 +653,7 @@ npm install @solana/kit         # Solana signer/address objects
 | `updatePassphrase()` | `currentPass`, `newPass`        | `Promise<this>`    | Re-encrypts **every** stored key under a new passphrase and salt (and moves to Argon2id if needed). Atomic.                           |
 | `migrate()`          | `passphrase`                    | `Promise<this>`    | Upgrades the KDF from PBKDF2 to Argon2id for every stored key. No-op if already on Argon2id. Does **not** add keys — use `addKeys()`. |
 | `addKeys()`          | `ids`, `mnemonic`, `passphrase` | `Promise<KeyId[]>` | Adds missing keys. Requires the mnemonic **and** the passphrase. Returns the ids actually added.                                      |
-| `addKeypair()` | `keypairOrJSONOrCBOR`, `passphrase` | `Promise<KeyId>` | Adds one validated standalone keypair, encrypting it with the destination account vault. Preserves the account lock state. |
+| `addKeypair()` | `keypairOrJSONOrCBOR`, `mnemonic`, `passphrase` | `Promise<KeyId>` | Adds one standalone keypair only after proving the account mnemonic deterministically derives both its public and private material; encrypts it with the destination vault and preserves lock state. |
 | `updateLabel()`      | `newLabel`                      | `this`             | Updates the human-readable account label.                                                                                             |
 
 ### Instance methods — key registry
@@ -685,13 +685,20 @@ const cbor = keypair.toCBOR();
 // Reconstruct without the original MajikKey account.
 const standalone = MajikKeypair.fromCBOR(cbor);
 
-// Import into another account using the destination account's passphrase.
-await destination.addKeypair(standalone, destinationPassphrase);
+// recoveryPhrase is the phrase originally used to create destination.
+// Import only into an account derived from that same phrase.
+await destination.addKeypair(
+  standalone,
+  recoveryPhrase,
+  destinationPassphrase,
+);
 ```
 
 `toJSON()` uses byte arrays, `toJSONBase64()` uses base64 strings, and `toCBOR()` returns deterministic binary CBOR. `fromJSON()` accepts either JSON representation; `fromCBOR()` accepts a `Uint8Array` or `ArrayBuffer`.
 
-The namespace may be omitted during import only when the public/private pair identifies exactly one supported algorithm. Ambiguous pairs (for example, Bitcoin versus Ethereum secp256k1 keys) must include an explicit `id`. Every import checks that the supplied public key is actually derived from the supplied private key.
+The namespace may be omitted during parsing only when the public/private pair identifies exactly one supported algorithm. Ambiguous pairs (for example, Bitcoin versus Ethereum secp256k1 keys) must include an explicit `id`. Every standalone pair is checked for public/private correspondence.
+
+**Account import has an additional provenance requirement:** `addKeypair(keypair, mnemonic, passphrase)` requires the original recovery phrase. It re-derives the account's X25519 identity and the imported algorithm's expected public/private pair and compares them before changing the registry. The destination passphrase separately proves authority to modify that encrypted vault. A standalone pair by itself cannot prove which mnemonic generated it, so imports from another seed are rejected even when the destination passphrase is correct. This intentionally replaces the former two-argument API; update callers to provide the account mnemonic.
 
 **Security:** standalone exports contain plaintext private key material. Export methods throw while the owning account is locked. Keep exports out of logs, telemetry and unencrypted storage.
 
@@ -878,8 +885,12 @@ import { MajikKey, MajikKeypair, KeyId } from "@majikah/majik-key";
 const exported = key.getKeypair(KeyId.ML_DSA_87).toJSONBase64();
 const standalone = MajikKeypair.fromJSON(exported);
 
-// Only the destination account is needed for import.
-await destination.addKeypair(standalone, destinationPassphrase);
+// Supply the original phrase for provenance verification as well.
+await destination.addKeypair(
+  standalone,
+  recoveryPhrase,
+  destinationPassphrase,
+);
 ```
 
 All standalone exports contain unencrypted private key bytes. Export only while the account is unlocked and protect the resulting JSON/CBOR as a secret.

@@ -49,6 +49,8 @@ interface NobleKeypairAlgorithm {
   getPublicKey(secretKey: Uint8Array): Uint8Array;
 }
 
+const MAX_KEYPAIR_MATERIAL_BYTES = 64 * 1024;
+
 const equalBytes = (left: Uint8Array, right: Uint8Array): boolean => {
   if (left.length !== right.length) return false;
   let difference = 0;
@@ -144,37 +146,64 @@ const ADAPTERS: Partial<Record<KeyIdType, KeypairAdapter>> = {
   ...pqAdapters,
 };
 
+Object.freeze(ADAPTERS);
+
 function toBytes(value: unknown, field: "public" | "private"): Uint8Array {
-  if (value instanceof Uint8Array) return value.slice();
-  if (value instanceof ArrayBuffer) return new Uint8Array(value.slice(0));
+  if (value instanceof Uint8Array) {
+    if (value.byteLength === 0 || value.byteLength > MAX_KEYPAIR_MATERIAL_BYTES) {
+      throw new MajikKeyError(`"${field}" key material exceeds the supported size bound`);
+    }
+    return new Uint8Array(value);
+  }
+  if (value instanceof ArrayBuffer) {
+    if (value.byteLength === 0 || value.byteLength > MAX_KEYPAIR_MATERIAL_BYTES) {
+      throw new MajikKeyError(`"${field}" key material exceeds the supported size bound`);
+    }
+    return new Uint8Array(new Uint8Array(value));
+  }
   if (typeof value === "string") {
-    const base64Pattern =
-      /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
-    if (!base64Pattern.test(value) || value.length === 0) {
-      throw new MajikKeyError(`Invalid base64 encoding for "${field}" key material`);
+    const maxBase64Length = Math.ceil(MAX_KEYPAIR_MATERIAL_BYTES / 3) * 4;
+    if (
+      value.length === 0 ||
+      value.length > maxBase64Length ||
+      !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)
+    ) {
+      throw new MajikKeyError(`Invalid or oversized base64 encoding for "${field}" key material`);
     }
     const decoded = base64ToUint8Array(value);
-    if (arrayToBase64(decoded) !== value) {
-      throw new MajikKeyError(`Non-canonical base64 encoding for "${field}" key material`);
+    if (
+      decoded.length === 0 ||
+      decoded.length > MAX_KEYPAIR_MATERIAL_BYTES ||
+      arrayToBase64(decoded) !== value
+    ) {
+      decoded.fill(0);
+      throw new MajikKeyError(`Invalid, non-canonical or oversized base64 for "${field}" key material`);
     }
     return decoded;
   }
   if (Array.isArray(value)) {
-    if (
-      value.length === 0 ||
-      value.some(
-        (byte) =>
-          typeof byte !== "number" ||
-          !Number.isInteger(byte) ||
-          byte < 0 ||
-          byte > 255,
-      )
-    ) {
-      throw new MajikKeyError(
-        `"${field}" must be a non-empty byte array containing integers from 0 to 255`,
-      );
+    if (value.length === 0 || value.length > MAX_KEYPAIR_MATERIAL_BYTES) {
+      throw new MajikKeyError(`"${field}" byte array exceeds the supported size bound`);
     }
-    return Uint8Array.from(value as number[]);
+    const bytes = new Uint8Array(value.length);
+    for (let i = 0; i < value.length; i++) {
+      const descriptor = Object.getOwnPropertyDescriptor(value, String(i));
+      if (
+        !descriptor ||
+        !("value" in descriptor) ||
+        typeof descriptor.value !== "number" ||
+        !Number.isInteger(descriptor.value) ||
+        descriptor.value < 0 ||
+        descriptor.value > 255
+      ) {
+        bytes.fill(0);
+        throw new MajikKeyError(
+          `"${field}" must be a dense byte array containing integers from 0 to 255`,
+        );
+      }
+      bytes[i] = descriptor.value;
+    }
+    return bytes;
   }
   throw new MajikKeyError(
     `"${field}" must be a Uint8Array, ArrayBuffer, byte array or base64 string`,
@@ -208,7 +237,11 @@ function resolveId(
   privateKey: Uint8Array,
 ): KeyIdType {
   if (requestedId !== undefined) {
-    if (typeof requestedId !== "string" || requestedId.length === 0) {
+    if (
+      typeof requestedId !== "string" ||
+      requestedId.length === 0 ||
+      requestedId.length > 128
+    ) {
       throw new MajikKeyError('The keypair "id" must be a non-empty namespace string');
     }
 
@@ -270,17 +303,47 @@ export function validateKeypairInput(
     throw new MajikKeyError("Standalone keypair JSON must be an object");
   }
 
-  const candidate = input as Partial<MajikKeypairJSONInput>;
-  const publicKey = toBytes(candidate.public, "public");
-  const privateKey = toBytes(candidate.private, "private");
-
+  let descriptors: PropertyDescriptorMap;
   try {
-    const id = resolveId(candidate.id, publicKey, privateKey);
-    return { id, publicKey: publicKey.slice(), privateKey: privateKey.slice() };
+    const prototype = Object.getPrototypeOf(input);
+    if (prototype !== Object.prototype && prototype !== null) {
+      throw new MajikKeyError("Standalone keypair JSON must be a plain data object");
+    }
+    descriptors = Object.getOwnPropertyDescriptors(input);
+  } catch (error) {
+    if (error instanceof MajikKeyError) throw error;
+    throw new MajikKeyError("Unable to inspect standalone keypair input safely", error);
+  }
+
+  for (const key of Reflect.ownKeys(descriptors)) {
+    if (typeof key !== "string" || !["id", "public", "private"].includes(key)) {
+      throw new MajikKeyError("Standalone keypair JSON contains an unsupported field");
+    }
+    const descriptor = descriptors[key];
+    if (!descriptor || !("value" in descriptor)) {
+      throw new MajikKeyError(`Standalone keypair field "${key}" must be a data property, not an accessor`);
+    }
+  }
+
+  const publicDescriptor = descriptors.public;
+  const privateDescriptor = descriptors.private;
+  const idDescriptor = descriptors.id;
+  if (!publicDescriptor || !privateDescriptor) {
+    throw new MajikKeyError('Standalone keypair JSON requires "public" and "private" fields');
+  }
+
+  const publicKey = toBytes(publicDescriptor.value, "public");
+  let privateKey: Uint8Array | undefined;
+  try {
+    privateKey = toBytes(privateDescriptor.value, "private");
+    const id = resolveId(idDescriptor?.value, publicKey, privateKey);
+    return {
+      id,
+      publicKey: Uint8Array.prototype.slice.call(publicKey) as Uint8Array,
+      privateKey: Uint8Array.prototype.slice.call(privateKey) as Uint8Array,
+    };
   } finally {
-    // These are local parsing copies. The validated return value owns its
-    // independent copies and remains intact.
     publicKey.fill(0);
-    privateKey.fill(0);
+    privateKey?.fill(0);
   }
 }

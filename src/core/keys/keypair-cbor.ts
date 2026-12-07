@@ -1,5 +1,7 @@
 import { MajikKeyError } from "../error.js";
 
+export const MAX_KEYPAIR_CBOR_BYTES = 256 * 1024;
+
 export interface DecodedKeypairCBOR {
   id?: string;
   public: Uint8Array;
@@ -159,8 +161,14 @@ class CBORReader {
  * so the registry validator can attempt unambiguous namespace detection.
  */
 export function decodeKeypairCBOR(bytes: Uint8Array): DecodedKeypairCBOR {
-  if (!(bytes instanceof Uint8Array) || bytes.length === 0) {
-    throw new MajikKeyError("Standalone keypair CBOR must be non-empty bytes");
+  if (
+    !(bytes instanceof Uint8Array) ||
+    bytes.length === 0 ||
+    bytes.length > MAX_KEYPAIR_CBOR_BYTES
+  ) {
+    throw new MajikKeyError(
+      `Standalone keypair CBOR must be non-empty and no larger than ${MAX_KEYPAIR_CBOR_BYTES} bytes`,
+    );
   }
 
   const reader = new CBORReader(bytes);

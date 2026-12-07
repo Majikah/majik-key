@@ -110,6 +110,35 @@ describe("MajikKeypair standalone serialization", () => {
     expect(restored.id).toBe(KeyId.BTC);
   });
 
+  it("rejects oversized JSON and CBOR before decoding/copying", () => {
+    expect(() =>
+      MajikKeypair.fromJSON(" ".repeat(1024 * 1024 + 1)),
+    ).toThrow(/1 MiB/i);
+
+    expect(() =>
+      MajikKeypair.fromCBOR(new Uint8Array(256 * 1024 + 1)),
+    ).toThrow(/256 KiB|262144/i);
+  });
+
+  it("rejects accessor-backed and non-plain keypair objects without invoking getters", () => {
+    let getterCalled = false;
+    const accessorInput = {
+      id: KeyId.ML_DSA_87,
+      private: source.secretKey,
+    };
+    Object.defineProperty(accessorInput, "public", {
+      enumerable: true,
+      get() {
+        getterCalled = true;
+        throw new Error("getter should not run");
+      },
+    });
+
+    expect(() => MajikKeypair.fromJSON(accessorInput as any)).toThrow(/data property|accessor/i);
+    expect(getterCalled).toBe(false);
+    expect(() => MajikKeypair.fromJSON(Object.create({ public: source.publicKey, private: source.secretKey }))).toThrow(/plain data object/i);
+  });
+
   it("rejects malformed byte arrays and base64", () => {
     expect(() =>
       MajikKeypair.fromJSON({

@@ -12,7 +12,11 @@ import { arrayToBase64 } from "../utils.js";
 import { MajikKeyError } from "../error.js";
 import { validateKeypairInput } from "./keypair-validator.js";
 import type { ValidatedKeypairMaterial } from "./keypair-validator.js";
-import { encodeKeypairCBOR, decodeKeypairCBOR } from "./keypair-cbor.js";
+import {
+  encodeKeypairCBOR,
+  decodeKeypairCBOR,
+  MAX_KEYPAIR_CBOR_BYTES,
+} from "./keypair-cbor.js";
 import type {
   MajikKeypairBase64JSON,
   MajikKeypairJSON,
@@ -109,6 +113,9 @@ export class MajikKeypair {
   /** Reconstructs a standalone keypair from byte-array or base64 JSON. */
   static fromJSON(input: MajikKeypairJSONInput | string): MajikKeypair {
     try {
+      if (typeof input === "string" && input.length > 1024 * 1024) {
+        throw new MajikKeyError("Standalone keypair JSON exceeds the 1 MiB input limit");
+      }
       const parsed = typeof input === "string" ? JSON.parse(input) : input;
       return MajikKeypair._fromValidated(validateKeypairInput(parsed));
     } catch (error) {
@@ -122,11 +129,19 @@ export class MajikKeypair {
     let bytes: Uint8Array | undefined;
     let decoded: ReturnType<typeof decodeKeypairCBOR> | undefined;
     try {
+      const inputLength =
+        input instanceof Uint8Array ? input.byteLength :
+        input instanceof ArrayBuffer ? input.byteLength : -1;
+      if (inputLength <= 0 || inputLength > MAX_KEYPAIR_CBOR_BYTES) {
+        throw new MajikKeyError(
+          `Standalone keypair CBOR must be non-empty and no larger than ${MAX_KEYPAIR_CBOR_BYTES} bytes`,
+        );
+      }
       bytes =
         input instanceof Uint8Array
-          ? input.slice()
+          ? new Uint8Array(input)
           : input instanceof ArrayBuffer
-            ? new Uint8Array(input.slice(0))
+            ? new Uint8Array(new Uint8Array(input))
             : undefined;
       if (!bytes) {
         throw new MajikKeyError(

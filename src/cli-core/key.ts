@@ -12,6 +12,8 @@ import { WORDLISTS } from "../core/crypto/wordlist.js";
 import { KeyId } from "../core/keys/key-id.js";
 import { knownKeyIds } from "../core/keys/registry.js";
 
+const MAX_ACCOUNT_FILE_BYTES = 16 * 1024 * 1024 + 64;
+
 import { CliError, UsageError, errorMessage } from "./errors.js";
 import {
   readBytes,
@@ -60,7 +62,7 @@ export async function loadKeyFile(path: string): Promise<LoadedKey> {
     );
   }
 
-  const bytes = await readBytes(resolved);
+  const bytes = await readBytes(resolved, MAX_ACCOUNT_FILE_BYTES);
   const isMJKKEY = bytes.length >= 6 &&
     bytes[0] === 0x4d && bytes[1] === 0x4a && bytes[2] === 0x4b &&
     bytes[3] === 0x4b && bytes[4] === 0x45 && bytes[5] === 0x59;
@@ -82,7 +84,7 @@ export async function loadKeyFile(path: string): Promise<LoadedKey> {
   }
   bytes.fill(0);
 
-  const json = await readJsonFile(resolved);
+  const json = await readJsonFile(resolved, MAX_ACCOUNT_FILE_BYTES);
 
   try {
     if (looksDangerous(json)) {
