@@ -11,8 +11,14 @@ export const KeyFamily = Object.freeze({
   PQ: "pq",
   WEB3: "web3",
 } as const);
+/** Union of supported key registry families. */
 export type KeyFamily = (typeof KeyFamily)[keyof typeof KeyFamily];
 
+/**
+ * Permanent namespaced identifiers for every algorithm known to the registry.
+ * An identifier may be reserved or unsupported; inspect `KEY_ALGORITHMS`
+ * or `MajikKey.supportedKeys()` before attempting to enable one.
+ */
 export const KeyId = Object.freeze({
   // ── classic ──
   X25519: "classic:x25519",
@@ -63,6 +69,7 @@ export const KeyId = Object.freeze({
   ETH: "web3:eth", // standard BIP-44 m/44'/60'/0'/0/0
   SOL: "web3:sol", // derived view over classic:ed25519
 } as const);
+/** String union of all permanent `KeyId` values. */
 export type KeyId = (typeof KeyId)[keyof typeof KeyId];
 
 /** Keys every account must hold from this version on (backward-compat baseline). */
@@ -73,6 +80,10 @@ export const CORE_KEYS = Object.freeze([
   KeyId.ML_DSA_87,
 ] as const satisfies readonly KeyId[]);
 
+/** Extract the registry family prefix from a namespaced key identifier.
+ * @param id Known key identifier such as `pq:ml-dsa-87`.
+ * @returns The family segment before `:`.
+ */
 export function keyFamilyOf(id: KeyId): KeyFamily {
   return id.split(":")[0] as KeyFamily;
 }

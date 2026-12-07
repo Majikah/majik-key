@@ -17,10 +17,14 @@ import { createInterface } from "node:readline/promises";
 import { CliError, UsageError } from "./errors.js";
 import { readStdinLine } from "./io.js";
 
+/** Environment variable used as the existing/new account passphrase fallback. */
 export const ENV_PASSPHRASE = "MAJIK_KEY_PASSPHRASE";
+/** Environment variable used for the replacement passphrase in the passphrase command. */
 export const ENV_NEW_PASSPHRASE = "MAJIK_KEY_NEW_PASSPHRASE";
+/** Environment variable used as a non-interactive recovery-phrase source. */
 export const ENV_MNEMONIC = "MAJIK_KEY_MNEMONIC";
 
+/** Return whether stdin is attached to an interactive terminal. */
 export function isInteractive(): boolean {
   return Boolean(process.stdin.isTTY);
 }
@@ -127,6 +131,7 @@ function envValue(name: string): string | undefined {
   return value !== undefined && value !== "" ? value : undefined;
 }
 
+/** Non-interactive passphrase sources checked before the CLI prompts the user. */
 export interface PassphraseSource {
   /** Honour --passphrase-stdin. */
   stdin?: boolean;
@@ -219,6 +224,9 @@ export function normalizeMnemonic(raw: string): string {
 
 const VALID_WORD_COUNTS = new Set([12, 15, 18, 21, 24]);
 
+/** Validate the basic CLI mnemonic shape before full BIP-39 wordlist/checksum validation.
+ * @throws {CliError} When the phrase exceeds input bounds or has an invalid word shape/count.
+ */
 export function assertMnemonicShape(mnemonic: string): void {
   if (mnemonic.length > MAX_HIDDEN_INPUT_CHARS) {
     throw new CliError("Recovery phrase exceeds the maximum input length.");

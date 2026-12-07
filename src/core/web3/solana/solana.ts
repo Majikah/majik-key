@@ -36,6 +36,9 @@ import { ED25519RawPublicKey } from "../../types.js";
 const ED25519_SECRET_KEY_LENGTH = 64;
 const ED25519_SEED_LENGTH = 32;
 
+/** Raw Ed25519 material in the 64-byte Solana/nacl secret-key representation.
+ * The secret buffer is plaintext and must be protected and zeroized by its owner.
+ */
 export interface SolanaKeypairMaterial {
   /** 32-byte Ed25519 / Solana public key. */
   publicKey: ED25519RawPublicKey;

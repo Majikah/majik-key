@@ -1,17 +1,18 @@
-/**
- * All errors this module throws. Typed so callers can branch on
- * `instanceof` instead of string-matching `.message` — and so every
- * failure is loud and specific rather than a generic Error/undefined.
- */
+/** Typed errors raised while validating, reading, or writing mnemonic backups. */
 export class MajikKeyBackupError extends Error {
+  /** @param message Specific reason the backup operation failed. */
   constructor(message: string) {
     super(message);
     this.name = this.constructor.name;
   }
 }
 
-/** An optional peer dependency (jszip, @majikah/majik-bytes) wasn't resolvable at runtime. */
+/** An optional peer dependency required by the requested backup feature is unavailable. */
 export class MissingOptionalDependencyError extends MajikKeyBackupError {
+  /**
+   * @param pkg Missing package name.
+   * @param feature Backup operation that requires the package.
+   */
   constructor(pkg: string, feature: string) {
     super(
       `"${pkg}" is required to ${feature}. Install it with \`npm install ${pkg}\`.`,
@@ -19,29 +20,33 @@ export class MissingOptionalDependencyError extends MajikKeyBackupError {
   }
 }
 
-/** A JSON payload (bare, or decoded from a PNG/zip) failed shape validation. */
+/** A JSON payload (bare or decoded from a PNG/ZIP archive) failed schema validation. */
 export class InvalidBackupJSONError extends MajikKeyBackupError {
+  /** @param reason Specific JSON validation failure. */
   constructor(reason: string) {
     super(`Invalid backup JSON: ${reason}`);
   }
 }
 
-/** A PNG file wasn't a valid MajikByte, or its decoded payload wasn't a valid backup. */
+/** A PNG is not a valid MajikBytes image or does not contain a valid backup payload. */
 export class InvalidBackupPNGError extends MajikKeyBackupError {
+  /** @param reason Specific PNG parsing or validation failure. */
   constructor(reason: string) {
     super(`Invalid backup PNG: ${reason}`);
   }
 }
 
-/** A .zip archive contained no valid backup.png or backup.json anywhere inside it. */
+/** A ZIP archive does not contain a valid backup PNG or JSON payload. */
 export class InvalidBackupZipError extends MajikKeyBackupError {
+  /** @param reason Specific archive validation failure. */
   constructor(reason: string) {
     super(`Invalid backup archive: ${reason}`);
   }
 }
 
-/** A zip contained both a valid PNG backup and a valid JSON backup, but they describe different accounts. */
+/** A ZIP contains valid PNG and JSON backups that identify different accounts. */
 export class BackupIntegrityMismatchError extends MajikKeyBackupError {
+  /** @param details Description of the conflicting backup payloads. */
   constructor(details: string) {
     super(`Backup archive contains conflicting payloads: ${details}`);
   }

@@ -31,6 +31,7 @@ import {
   type PassphraseSource,
 } from "./prompt.js";
 
+/** A parsed MajikKey together with the file it came from and its import trust mode. */
 export interface LoadedKey {
   key: MajikKey;
   /** Absolute path the key was read from. */
@@ -131,6 +132,7 @@ export async function unlockKey(
   throw new CliError("Incorrect passphrase, or the key file is corrupted.");
 }
 
+/** Best-effort cleanup helper that locks an unlocked key without masking the active result/error. */
 export function lockKey(key: MajikKey): void {
   try {
     if (key.isUnlocked) key.lock();
@@ -141,17 +143,20 @@ export function lockKey(key: MajikKey): void {
 
 // ─── Serialization ───────────────────────────────────────────────────────────
 
+/** Select the account JSON representation used by CLI serialization. */
 export interface SerializeOptions {
   dangerous: boolean;
   registryOnly: boolean;
 }
 
+/** Serialize a key as dangerous plaintext JSON or safe encrypted JSON. */
 export function serializeKey(key: MajikKey, options: SerializeOptions): unknown {
   return options.dangerous
     ? key.toDangerousJSON()
     : key.toJSON({ legacy: !options.registryOnly });
 }
 
+/** Build the default account filename from its optional label and short fingerprint. */
 export function defaultKeyFileName(key: MajikKey, dangerous: boolean): string {
   const fingerprint = shortFingerprint(key.fingerprint);
   const label = key.label ? slugify(key.label) : "";
@@ -175,8 +180,12 @@ export async function saveKey(
 
 // ─── Key id / language parsing ───────────────────────────────────────────────
 
+/** Language codes accepted by the CLI for BIP-39 mnemonic operations. */
 export const MNEMONIC_LANGUAGES = Object.keys(WORDLISTS);
 
+/** Validate an optional CLI language code against the bundled wordlists.
+ * @throws {UsageError} When the code is not supported.
+ */
 export function assertLanguage(language: string | undefined): void {
   if (language !== undefined && !MNEMONIC_LANGUAGES.includes(language)) {
     throw new UsageError(
@@ -216,6 +225,7 @@ export function parseKeyIds(items: string[]): KeyId[] {
 
 // ─── Description ─────────────────────────────────────────────────────────────
 
+/** Produce the non-secret account summary displayed by CLI `info` and JSON output. */
 export function describeKey(key: MajikKey): Record<string, unknown> {
   return {
     label: key.label || undefined,

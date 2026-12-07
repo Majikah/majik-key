@@ -15,14 +15,20 @@ import { argon2id as hashWasmArgon2id } from "hash-wasm";
 const secureGetRandomValues = crypto.getRandomValues.bind(crypto);
 const secureFill = Uint8Array.prototype.fill;
 
+/** AES-GCM initialization-vector length in bytes. */
 export const IV_LENGTH = 12;
 
+/** Generate cryptographically secure random bytes using the active runtime provider.
+ * @param len Number of bytes to generate.
+ * @returns A newly allocated random byte buffer.
+ */
 export function generateRandomBytes(len: number): Uint8Array {
   const b = new Uint8Array(len);
   secureGetRandomValues(b);
   return b;
 }
 
+/** Generate a random Ed25519 keypair for ephemeral or test-only workflows. */
 export function generateEd25519Keypair() {
   const ed = ed25519.generateKeyPair();
   const pkCurve = ed2curve.convertPublicKey(ed.publicKey);
@@ -35,6 +41,9 @@ export function generateEd25519Keypair() {
   };
 }
 
+/** Deterministically derive an Ed25519 keypair from a 32-byte seed.
+ * @param seed32 Ed25519 seed bytes; callers own and should clear temporary copies.
+ */
 export function deriveEd25519FromSeed(seed32: Uint8Array) {
   const ed = ed25519.generateKeyPairFromSeed(seed32);
   const pkCurve = ed2curve.convertPublicKey(ed.publicKey);
@@ -47,11 +56,18 @@ export function deriveEd25519FromSeed(seed32: Uint8Array) {
   };
 }
 
+/** Return the Base64-encoded SHA-256 fingerprint of raw X25519 public-key bytes. */
 export function fingerprintFromPublicRaw(rawPublic: Uint8Array): string {
   const digest = hash(rawPublic);
   return arrayToBase64(digest);
 }
 
+/** Encrypt bytes with AES-256-GCM using a caller-supplied IV.
+ * @param key 32-byte AES key.
+ * @param iv 12-byte GCM IV; it must be unique for each encryption under a key.
+ * @param plaintext Data to encrypt.
+ * @returns Ciphertext with the authentication tag appended.
+ */
 export function aesGcmEncrypt(
   keyBytes: Uint8Array,
   iv: Uint8Array,
@@ -62,6 +78,12 @@ export function aesGcmEncrypt(
   return gcm.seal(iv, plaintext);
 }
 
+/** Authenticate and decrypt AES-256-GCM ciphertext.
+ * @param key 32-byte AES key.
+ * @param iv 12-byte GCM IV used during encryption.
+ * @param ciphertext Ciphertext with its appended authentication tag.
+ * @returns Plaintext bytes, or `undefined` when authentication fails.
+ */
 export function aesGcmDecrypt(
   keyBytes: Uint8Array,
   iv: Uint8Array,
@@ -179,6 +201,7 @@ async function _argon2id(
  * @param salt       - Per-identity random salt (32 bytes recommended)
  * @returns          - 32-byte key suitable for AES-256-GCM
  */
+/** Derive the 256-bit account-vault key from a passphrase using the current Argon2id profile. */
 export async function deriveKeyFromPassphraseArgon2(
   passphrase: string,
   salt: Uint8Array,
@@ -201,6 +224,7 @@ export async function deriveKeyFromPassphraseArgon2(
  * @param salt     - Domain-separator salt (can be a fixed constant)
  * @returns        - 32-byte key suitable for AES-256-GCM
  */
+/** Derive the 256-bit mnemonic-backup key using the dedicated Argon2id backup profile. */
 export async function deriveKeyFromMnemonicArgon2(
   mnemonic: string,
   salt: Uint8Array,
@@ -286,6 +310,7 @@ export function x25519SharedSecret(
   }
 }
 
+/** Compute a SHA-256 digest of UTF-8 text and return the digest as Base64. */
 export function sha256(input: string): string {
   const hashed = hash(new TextEncoder().encode(input));
   return arrayToBase64(hashed);

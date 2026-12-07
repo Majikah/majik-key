@@ -1,5 +1,6 @@
 import type { KeyFamily, KeyId } from "./key-id.js";
 
+/** Functional role assigned to a registered key algorithm. */
 export type KeyPurpose = "kem" | "key-agreement" | "signature" | "wallet";
 
 /**
@@ -10,6 +11,7 @@ export type KeyPurpose = "kem" | "key-agreement" | "signature" | "wallet";
  */
 export type KeyStatus = "stable" | "experimental" | "reserved" | "unsupported";
 
+/** Immutable derivation recipe metadata persisted with each stored key entry. */
 export interface KeyDerivation {
   /** "legacy-v1" (frozen pre-registry recipes) | "hkdf-sha512-v1" | "bip32" | "ed2curve" | "derived-view" */
   scheme: string;
@@ -35,6 +37,10 @@ export interface KeyEntryJSON {
   [extension: string]: unknown;
 }
 
+/**
+ * Registry metadata describing one permanent algorithm identifier, its
+ * maturity, implementation availability, and derivation compatibility.
+ */
 export interface KeyAlgorithmDefinition {
   id: KeyId;
   family: KeyFamily;

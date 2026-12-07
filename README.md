@@ -53,6 +53,7 @@
     - [Instance methods — state \& management](#instance-methods--state--management)
     - [Instance methods — key registry](#instance-methods--key-registry)
     - [Standalone keypairs](#standalone-keypairs)
+    - [MJKKEY binary accounts](#mjkkey-binary-accounts)
     - [Export \& integration methods](#export--integration-methods)
     - [Instance getters](#instance-getters)
     - [Web3 (experimental)](#web3-experimental)
@@ -626,12 +627,13 @@ npm install @solana/kit         # Solana signer/address objects
 | :----------------------------------------------------- | :------------------------------------------------------- | :-------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------- |
 | `create()`                                             | `mnemonic`, `passphrase`, `label?`, `options?`           | `Promise<MajikKey>`               | Creates an Argon2id-protected account with the **core four** keys plus any `options.keys`. Returns it unlocked.                     |
 | `fromJSON()`                                           | `json`                                                   | `MajikKey`                        | Loads a **locked** key from safe JSON (registry or legacy shape — auto-migrates).                                                   |
-| `fromMnemonicJSON()`                                   | `mnemonicJson`, `passphrase`, `label?`, `options?`       | `Promise<MajikKey>`               | Rebuilds a key from a portable seed export.                                                                                         |
+| `fromMJKKEY()`                                         | `input: MJKKEYFileLike`                                  | `Promise<MajikKey>`               | Parses a complete `.mjkkey` file and returns a **locked** account; supports `Blob`, `Uint8Array`, or `ArrayBuffer`.                  |
+| `fromMnemonicJSON()`                                   | `mnemonicJson`, `passphrase`, `label?`, `options?`       | `Promise<MajikKey>`               | Re-derives and encrypts a new account from a plaintext mnemonic JSON export; returns it unlocked.                                  |
 | `importFromMnemonicBackup()`                           | `backup`, `mnemonic`, `passphrase`, `label?`, `options?` | `Promise<MajikKey>`               | Verifies the mnemonic against the backup, then re-derives and re-encrypts the identity (core four + `options.keys`) under Argon2id. |
 | `fromDangerousJSON()`                                  | `json`                                                   | `MajikKey`                        | Reconstructs an already-unlocked key from a dangerous export. Server-side only.                                                     |
 | `withAutoLock()`                                       | `key`, `operation`                                       | `Promise<T>`                      | Runs `operation` against an unlocked key and **always** re-locks it afterwards, even if the operation throws.                       |
 | `generateMnemonic()`                                   | `strength?` *(128 \| 256)*, `language?`                  | `Promise<string>`                 | Generates a 12- or 24-word BIP-39 phrase.                                                                                           |
-| `validateMnemonic()`                                   | `mnemonic`                                               | `boolean`                         | Validates a BIP-39 mnemonic phrase.                                                                                                 |
+| `validateMnemonic()`                                   | `mnemonic`                                               | `boolean`                         | Checks basic phrase shape and allowed word count; full wordlist/checksum validation occurs during creation/import.                |
 | `supportedKeys()`                                      | —                                                        | `KeyId[]`                         | Every key id this version can create.                                                                                               |
 | `deriveStandardBitcoinFromMnemonic()` *(experimental)* | `mnemonic`, `mnemonicLanguage?`                          | `Promise<BitcoinKeypairMaterial>` | Derives the real BIP-84 mainnet key without a `MajikKey` instance.                                                                  |
 
@@ -702,11 +704,40 @@ The namespace may be omitted during parsing only when the public/private pair id
 
 **Security:** standalone exports contain plaintext private key material. Export methods throw while the owning account is locked. Keep exports out of logs, telemetry and unencrypted storage.
 
+### MJKKEY binary accounts
+
+MJKKEY is the library's native encrypted account-file format. A complete `.mjkkey` file uses a fixed 12-byte header followed by a deterministic CBOR payload; binary key material is encoded as native CBOR byte strings. Blob exports use the media type `application/vnd.majikah.mjkkey`.
+
+Unlike standalone keypair exports, MJKKEY preserves the account's existing **passphrase-encrypted** key blobs and encrypted mnemonic-verification backup. It does not contain plaintext private keys or a plaintext mnemonic.
+
+```typescript
+import { MajikKey, MajikKeyMJKKEY } from "@majikah/majik-key";
+
+// Exporting locks the source account before serialization.
+const fileBlob = key.toMJKKEY();
+const fileBytes = key.toMJKKEYBytes();
+
+// Parse a complete .mjkkey container. The account is always locked after import.
+const restored = await MajikKey.fromMJKKEY(fileBlob);
+await restored.unlock(passphrase);
+
+// Lower-level format helper when you need to handle CBOR payloads directly.
+const artifact = await MajikKeyMJKKEY.from(fileBytes);
+const completeFile = artifact.toBytes(); // header + CBOR payload
+const cborPayload = artifact.toCBOR();   // payload only, without the 12-byte header
+```
+
+`MajikKey.fromMJKKEY()` accepts a `Blob`/`File`, `Uint8Array`, or `ArrayBuffer` and returns a locked `MajikKey`. `MajikKeyMJKKEY.fromBytes()` parses a complete container; `fromCBOR()` parses only the CBOR payload. The inverse distinction applies to `toBytes()` (complete file) and `toCBOR()` (payload only). `toBlob()` wraps the complete file with the registered media type.
+
+**Important:** MJKKEY parsing validates the container, CBOR encoding, schema, and size limits; it does not authenticate who created the file or establish account ownership. The account passphrase is still required to unlock and authenticate encrypted secrets. `toMJKKEY()` and `toMJKKEYBytes()` intentionally lock the source account before serialization.
+
 ### Export & integration methods
 
 | Method                                       | Returns                                   | Description                                                                                                                                      |
 | :------------------------------------------- | :---------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------- |
 | `toJSON(options?)` / `toString()`            | `MajikKeyJSON` / `string`                 | Safe export for DB/LocalStorage. No raw keys. `toJSON({ legacy: false })` omits the pre-registry flat fields (see below).                        |
+| `toMJKKEY()`                                  | `Blob`                                    | Export the complete encrypted `.mjkkey` file. **Locks the source account** before serialization.                                               |
+| `toMJKKEYBytes()`                             | `Uint8Array`                              | Same as `toMJKKEY()`, returned as complete binary container bytes; also locks the source account.                                               |
 | `toDangerousJSON()`                          | `MajikKeyDangerousJSON`                   | ⚠️ Contains every raw private key. Server-side secret injection only.                                                                             |
 | `toMnemonicJSON()`                           | `MnemonicJSON`                            | ⚠️ Contains the raw mnemonic words (and passphrase, if given) in plaintext — a transport format, not an at-rest format. Requires an unlocked key. |
 | `exportMnemonicBackup()`                     | `Promise<string>`                         | Encrypted backup string, decryptable only with the original mnemonic.                                                                            |
@@ -718,7 +749,7 @@ The namespace may be omitted during parsing only when the public/private pair id
 
 *Public — available at any time, regardless of lock state:*
 
-`id`, `fingerprint`, `publicKey`, `publicKeyBase64`, `label`, `backup`, `timestamp`, `mnemonicLanguage`, `kdfVersion`, `isArgon2id`, `isLocked`, `isUnlocked`, `isCoreComplete`, `isFullyUpgraded`, `hasBitcoin`, `hasEthereum`, `metadata` (includes `keys: KeyId[]`).
+`id`, `fingerprint`, `publicKey`, `publicKeyBase64`, `label`, `backup`, `timestamp`, `mnemonicLanguage`, `kdfVersion`, `isArgon2id`, `isLocked`, `isUnlocked`, `isCoreComplete`, `isFullyUpgraded`, `hasEthereum`, `metadata` (includes `keys: KeyId[]`). Use `hasKey(KeyId.BTC)` / `hasKey(KeyId.ETH)` for registry presence; the legacy `hasBitcoin` getter is deprecated.
 
 *Unlocked-only capabilities:* `hasBitcoinKeypair`, `hasSolanaKeypair`, `web3`.
 
@@ -940,7 +971,7 @@ If anything looks off after upgrading, **re-import your seed phrase** (see [Back
 ✅ **DO:**
 - Back up your **mnemonic** offline. It is the master secret and the only thing needed to recover every key.
 - Call `.lock()` immediately after signing or decrypting, or use `MajikKey.withAutoLock()` so it happens even on errors.
-- Use `mlKemPublicKey` / `getPublicKey(KeyId.ML_KEM_768)` for all new communication protocols to stay post-quantum ready.
+- Use `getPublicKey(KeyId.ML_KEM_768)` for public ML-KEM material; the legacy `mlKemPublicKey` getter is deprecated.
 - Enable only the extra algorithms you need — every key you add is one more secret to protect.
 - Run SLH-DSA `s` variants in a Web Worker.
 - Keep `@scure/bip39` and the underlying crypto dependencies up to date.
@@ -988,9 +1019,10 @@ Developed by **Josef Elijah Fabian (Zelijah)** | [Majikah Solutions OPC](https:/
 
 ## CLI account and keypair management
 
-The mjkkey and majik-key executables support account creation, recovery,
-validation, passphrase management, JSON and native .mjkkey serialization,
-and portable standalone keypair import/export. Run majik-key --help for
-commands, or see CLI_README.md for the complete reference. Standalone keypair
-exports contain plaintext private keys and require an explicit risk
-acknowledgement.
+Both `mjkkey` and `majik-key` executables support account creation, recovery,
+validation, passphrase management, JSON and native `.mjkkey` serialization,
+and portable standalone keypair import/export in byte-array JSON, Base64 JSON,
+and deterministic CBOR. Account `.mjkkey` files retain encrypted private-key
+blobs; standalone keypair exports contain plaintext private keys and require
+an explicit risk acknowledgement. Run `majik-key --help` for commands, or see
+[CLI_README.md](CLI_README.md) for the complete reference.

@@ -18,9 +18,19 @@ import { sha512 } from "@noble/hashes/sha2.js";
 import { MajikKeyError } from "../error.js";
 import type { KeyId } from "./key-id.js";
 
+/** Frozen salt label for version 1 of the optional-key HKDF recipe. */
 export const HKDF_SALT = "MajikKey/hkdf-sha512/v1";
+/** Build the versioned, per-key HKDF context string.
+ * @param id Permanent key identifier to domain-separate.
+ * @returns `majik/v1/<key-id>`.
+ */
 export const hkdfInfo = (id: KeyId) => `majik/v1/${id}`;
 
+/**
+ * Expand the BIP-39 seed into algorithm-specific input using HKDF-SHA512.
+ * The salt and `info` format are compatibility-critical; do not change them
+ * without introducing a new derivation version and known-answer vectors.
+ */
 export function deriveSeedHkdf(
   seed64: Uint8Array,
   id: KeyId,

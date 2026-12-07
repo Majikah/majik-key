@@ -3,6 +3,10 @@
 const BASE58_ALPHABET =
   "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 
+/** Encode byte data using the Base58 alphabet.
+ * @param bytes Raw bytes to encode.
+ * @returns Base58 text without version or checksum semantics.
+ */
 export function base58Encode(bytes: Uint8Array): string {
   if (bytes.length === 0) return "";
 

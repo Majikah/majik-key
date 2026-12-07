@@ -13,6 +13,8 @@ This document describes the security model of `@majikah/majik-key`, what it does
     - [What this library actually does](#what-this-library-actually-does)
     - [Deterministic multi-key identity](#deterministic-multi-key-identity)
     - [Encrypted key vault](#encrypted-key-vault)
+    - [Portable MJKKEY account files](#portable-mjkkey-account-files)
+    - [Standalone keypair exports](#standalone-keypair-exports)
     - [Post-quantum coverage](#post-quantum-coverage)
     - [Key derivation and domain separation](#key-derivation-and-domain-separation)
     - [X25519 and Ed25519 relationship](#x25519-and-ed25519-relationship)
@@ -130,6 +132,20 @@ A WASM implementation is used through `hash-wasm` where available, with a pure-J
 The fallback is intended to be bit-identical with the WASM implementation and does not intentionally weaken the KDF parameters.
 
 The vault key is derived once per operation and reused across the account's encrypted key entries rather than running a separate KDF for every algorithm.
+
+### Portable MJKKEY account files
+
+The native `.mjkkey` format is a portable representation of the existing encrypted account, not a raw-secret export. MJKKEY v1 uses a fixed 12-byte header and a deterministic CBOR payload. It stores public registry data, derivation metadata, existing AES-256-GCM encrypted private-key blobs, and the encrypted mnemonic-verification backup. Binary values are encoded as CBOR byte strings; plaintext private keys and plaintext mnemonic words are not included.
+
+`MajikKey.toMJKKEY()` and `toMJKKEYBytes()` call `lock()` before serializing the account. `MajikKey.fromMJKKEY()` validates and parses the complete container and returns a locked account; applications must explicitly call `unlock(passphrase)` before private-key operations.
+
+MJKKEY structural validation is not an authenticity mechanism. A valid container does not prove who created it, who supplied it, or that the sender controls the account. The format does not add a digital signature or an independent ownership credential. The passphrase still protects and authenticates each encrypted secret when the account is unlocked.
+
+### Standalone keypair exports
+
+`MajikKeypair.toJSON()`, `toJSONBase64()`, and `toCBOR()` export one keypair with its **unencrypted private-key bytes**. The CBOR representation is a binary serialization format, not encryption. These exports are intentionally different from an account `.mjkkey` file and must be treated as full secret-key disclosure material.
+
+`MajikKey.addKeypair()` does not trust a standalone pair as proof of mnemonic provenance. The caller must supply the destination account's recovery phrase and passphrase. The implementation re-derives the expected keypair, checks the imported public/private correspondence, authenticates the existing account identity and vault, and only then commits the new encrypted slot. This is an import-integrity check; it does not make an exported standalone file safe to disclose.
 
 ### Post-quantum coverage
 
@@ -263,6 +279,9 @@ This is intended to reduce the chance of partially applied security-state change
 * `migrate()`
 * `addKeys()`
 * `withAutoLock()`
+* MJKKEY v1 binary framing, deterministic CBOR parsing/encoding, input bounds, and account import/export
+* Standalone keypair JSON/Base64/CBOR serialization, pair validation, mnemonic-provenance checks, and vault admission
+* CLI account/standalone-keypair import and export paths, including secret-safe passphrase handling and file creation
 * Secret-buffer lifecycle and zeroization behavior
 * Deterministic recovery guarantees
 * Derivation domain separation
@@ -306,6 +325,10 @@ Documented honestly, so you can design around them:
 
 * **`toDangerousJSON()` bypasses encryption.** It contains raw private-key material and reconstructs an already-unlocked account. It exists for tightly controlled server-side secret injection and is not intended as a backup or normal persistence format.
 
+* **Standalone keypair exports are plaintext.** `MajikKeypair.toJSON()`, `toJSONBase64()`, and `toCBOR()` include an unencrypted private key. Do not confuse CBOR encoding with encryption; protect these outputs like raw private keys.
+
+* **MJKKEY is not an authenticity proof.** Its reader validates framing, CBOR structure, schema, and configured bounds, but a structurally valid `.mjkkey` file does not identify its creator or authenticate a sender. It retains the account's existing encrypted secrets and still requires the passphrase to unlock them.
+
 * **Web3 functionality is experimental.** Bitcoin, Ethereum, and Solana support has a different maturity level from the core key-management functionality and should be independently reviewed before production custody of valuable assets.
 
 * **Standard wallet paths reduce protocol isolation.** Ethereum uses the standard BIP-44 Ethereum path. Majik Key also exposes a standard BIP-84 Bitcoin derivation helper. Those paths improve interoperability but mean the resulting keys are directly controlled by the mnemonic just as they are in other compatible wallets.
@@ -328,16 +351,23 @@ Documented honestly, so you can design around them:
 
 Majik Key delegates cryptographic primitives to established third-party libraries rather than implementing the underlying algorithms from scratch.
 
-| Dependency                          | Role                                                        |
-| ----------------------------------- | ----------------------------------------------------------- |
-| `@scure/bip39`                      | BIP-39 mnemonic generation and validation                   |
-| `@noble/post-quantum`               | ML-KEM, ML-DSA, and related PQ primitives                   |
-| `@noble/hashes`                     | Hashing, HKDF, and pure-JavaScript cryptographic support    |
-| `hash-wasm`                         | WASM-accelerated Argon2id implementation                    |
-| `ed2curve`                          | Ed25519 ↔ X25519 conversion                                 |
-| `@stablelib/*`                      | Supporting classical cryptographic functionality where used |
-| `@scure/btc-signer` (optional peer) | Bitcoin-native address / PSBT functionality                 |
-| `@solana/kit` (optional peer)       | Solana-native signer and address functionality              |
+| Dependency | Role |
+| --- | --- |
+| `@scure/bip39` | BIP-39 mnemonic generation, validation, and seed conversion |
+| `@scure/bip32` | BIP-32 hierarchical derivation for Bitcoin and Ethereum keys |
+| `@noble/post-quantum` | ML-KEM, ML-DSA, SLH-DSA, and experimental Falcon primitives |
+| `@noble/curves` | Elliptic-curve operations used by Web3 adapters |
+| `@noble/hashes` | Hashing, HKDF, and pure-JavaScript cryptographic fallback support |
+| `@stablelib/aes`, `@stablelib/gcm`, `@stablelib/pbkdf2`, `@stablelib/sha256`, `@stablelib/ed25519`, `@stablelib/x25519` | AES/GCM, legacy KDF, hashing, and classical key operations |
+| `hash-wasm` | WASM-accelerated Argon2id implementation |
+| `ed2curve` | Ed25519-to-X25519 key conversion |
+| `@majikah/majik-contact` | Public contact representation and ecosystem integration |
+| `@thezelijah/majik-user` | Majik Message user identity integration |
+| `commander` | CLI command parsing; not a cryptographic primitive |
+| `@majikah/majik-bytes` (optional peer) | PNG-based backup image encoding/decoding |
+| `jszip` (optional peer) | ZIP backup archives |
+| `@scure/btc-signer` (optional peer) | Bitcoin address and PSBT functionality |
+| `@solana/kit` (optional peer) | Solana signer and address objects |
 
 The exact dependency set may change between releases. The package lockfile and published package metadata are the authoritative dependency sources for a particular release.
 
@@ -413,6 +443,8 @@ The most important rules:
 | Bitcoin standard-wallet helper       | BIP-84 mainnet derivation                      |
 | Ethereum derivation                  | BIP-44, `m/44'/60'/0'/0/0`                     |
 | Solana default derivation            | Domain-separated from Ed25519 signing material |
+
+Vault Argon2id uses the 64 MiB / 3-pass / 4-lane profile. Mnemonic-backup encryption uses its own versioned profile with 64 MiB / 3 passes / 2 lanes; these parameters are intentionally purpose-specific.
 
 Legacy core derivation recipes are frozen and protected by known-answer test vectors.
 

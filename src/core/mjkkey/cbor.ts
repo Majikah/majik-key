@@ -177,13 +177,16 @@ export function encodeMJKKEYCBOR(value: unknown): Uint8Array {
   return Uint8Array.from(output);
 }
 
+/** Bounded decoder for the deterministic CBOR subset allowed by MJKKEY v1. */
 class CBORReader {
   private offset = 0;
   private items = 0;
   private readonly decoder = new TextDecoder("utf-8", { fatal: true });
 
+  /** @param bytes CBOR payload bytes to decode. */
   constructor(private readonly bytes: Uint8Array) {}
 
+  /** Whether the reader consumed the entire CBOR payload. */
   get done(): boolean {
     return this.offset === this.bytes.byteLength;
   }
@@ -254,6 +257,7 @@ class CBORReader {
     }
   }
 
+  /** Read the next CBOR value while enforcing nesting and aggregate item limits. */
   readItem(depth = 0): unknown {
     this.items++;
     if (this.items > MAX_MJKKEY_CBOR_ITEMS) {

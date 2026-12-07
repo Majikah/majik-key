@@ -197,10 +197,12 @@ export class MajikKeyMJKKEY {
     return new Blob([buffer], { type: MJKKEY_MEDIA_TYPE });
   }
 
+  /** Canonical file extension for a complete MJKKEY container (including the leading dot). */
   static get fileExtension(): typeof MJKKEY_FILE_EXTENSION {
     return MJKKEY_FILE_EXTENSION;
   }
 
+  /** Media type assigned by this package when wrapping the container in a `Blob`. */
   static get mediaType(): typeof MJKKEY_MEDIA_TYPE {
     return MJKKEY_MEDIA_TYPE;
   }

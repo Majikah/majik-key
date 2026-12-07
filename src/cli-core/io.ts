@@ -15,9 +15,11 @@ import { fileURLToPath } from "node:url";
 
 import { CliError } from "./errors.js";
 
+/** Maximum size accepted for a file or binary account input by CLI readers (32 MiB). */
 export const MAX_CLI_INPUT_BYTES = 32 * 1024 * 1024;
 const MAX_STDIN_LINE_BYTES = 16 * 1024;
 
+/** Resolve a CLI-supplied path relative to the process working directory. */
 export function resolveCliPath(path: string): string {
   return resolve(process.cwd(), path);
 }
@@ -261,6 +263,7 @@ export async function getPackageVersion(): Promise<string> {
   }
 }
 
+/** Return the final path component for concise CLI display. */
 export function fileLabel(path: string): string {
   return basename(path);
 }
