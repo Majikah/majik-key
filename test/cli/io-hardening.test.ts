@@ -33,14 +33,22 @@ describe("CLI filesystem hardening", () => {
     await expect(readBytes(large)).rejects.toThrow(/input limit/i);
   });
 
-  it("creates sensitive outputs with owner-only permissions", async () => {
+  it("creates sensitive outputs with owner-only POSIX permissions", async () => {
     dir = await mkdtemp(join(tmpdir(), "majik-key-io-"));
     const target = join(dir, "private.json");
 
     await writeSecureFile(target, '{"secret":true}', false);
 
     const info = await stat(target);
-    expect(info.mode & 0o777).toBe(0o600);
+    expect(info.isFile()).toBe(true);
+    expect(await readFile(target, "utf8")).toBe('{"secret":true}');
+
+    // Node's Windows filesystem backend does not expose POSIX ACL permissions
+    // through stat().mode. The 0600 guarantee is asserted on POSIX platforms;
+    // Windows files inherit the ACL of the containing directory.
+    if (process.platform !== "win32") {
+      expect(info.mode & 0o777).toBe(0o600);
+    }
   });
 
   it("does not follow a pre-existing symlink when atomically overwriting", async () => {
