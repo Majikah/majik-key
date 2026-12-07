@@ -567,6 +567,7 @@ export class MajikKey {
       }
 
       const d = await MajikKey._deriveFromMnemonic(mnemonic, passphrase, ids);
+      let transferred = false;
       try {
         const backup = await MajikKey._exportMnemonicBackup(
           {
@@ -578,7 +579,7 @@ export class MajikKey {
           mnemonic,
         );
 
-        return new MajikKey({
+        const account = new MajikKey({
           id: d.fingerprint,
           fingerprint: d.fingerprint,
           salt: d.salt,
@@ -589,8 +590,11 @@ export class MajikKey {
           mnemonicLanguage,
           store: d.store,
         });
+        transferred = true;
+        return account;
       } finally {
         secureFill.call(d.xSecret, 0);
+        if (!transferred) d.store.lock();
       }
     } catch (err) {
       if (err instanceof MajikKeyError) throw err;
@@ -796,6 +800,7 @@ export class MajikKey {
    * No KDF is involved — reconstruction is instant.
    */
   static fromDangerousJSON(json: MajikKeyDangerousJSON | string): MajikKey {
+    let importedStore: KeyStore | undefined;
     try {
       if (typeof json === "string" && json.length > 16 * 1024 * 1024) {
         throw new MajikKeyError("MajikKey dangerous JSON exceeds the 16 MiB input limit");
@@ -826,6 +831,11 @@ export class MajikKey {
       const store = hasRegistry
         ? KeyStore.fromEntries(anyParsed.keys as any)
         : KeyStore.fromLegacyJSON(anyParsed as any);
+      importedStore = store;
+      const kdfVersion = MajikKey._resolveKdfVersion(
+        anyParsed.kdfVersion,
+        KDF_VERSION.ARGON2ID,
+      );
       if (
         anyParsed.publicKey !== arrayToBase64(store.getPublicKey(KeyId.X25519))
       ) {
@@ -931,14 +941,12 @@ export class MajikKey {
         backup: anyParsed.backup as string,
         label: (anyParsed.label as string | undefined) || "",
         timestamp: anyParsed.timestamp ? new Date(anyParsed.timestamp as string) : undefined,
-        kdfVersion: MajikKey._resolveKdfVersion(
-          anyParsed.kdfVersion,
-          KDF_VERSION.ARGON2ID,
-        ),
+        kdfVersion,
         mnemonicLanguage: anyParsed.mnemonicLanguage as MnemonicLanguage | undefined,
         store,
       });
     } catch (err) {
+      importedStore?.lock();
       if (err instanceof MajikKeyError) throw err;
       throw new MajikKeyError(
         "Failed to reconstruct MajikKey from dangerous JSON",
@@ -1796,8 +1804,9 @@ export class MajikKey {
       );
 
       const d = await MajikKey._deriveFromMnemonic(mnemonic, passphrase, ids);
+      let transferred = false;
       try {
-        return new MajikKey({
+        const account = new MajikKey({
           id: parsed.id || d.fingerprint,
           fingerprint: d.fingerprint,
           salt: d.salt,
@@ -1808,8 +1817,11 @@ export class MajikKey {
           mnemonicLanguage, // fix: previously dropped, silently resetting to "en"
           store: d.store,
         });
+        transferred = true;
+        return account;
       } finally {
         secureFill.call(d.xSecret, 0);
+        if (!transferred) d.store.lock();
       }
     } catch (err) {
       if (err instanceof MajikKeyError) throw err;
