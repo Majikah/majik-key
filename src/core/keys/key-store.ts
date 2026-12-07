@@ -613,8 +613,8 @@ export class KeyStore {
     for (const [id, publicField, encryptedField] of LEGACY_FIELDS) {
       const publicValue = descriptors[publicField as string]?.value;
       const encryptedValue = descriptors[encryptedField as string]?.value;
-      if (publicValue === undefined) {
-        if (encryptedValue !== undefined) {
+      if (publicValue === undefined || publicValue === "") {
+        if (encryptedValue !== undefined && encryptedValue !== "") {
           throw new MajikKeyError("Legacy encrypted secret for " + id + " has no public key");
         }
         continue;
