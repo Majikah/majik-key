@@ -284,15 +284,21 @@ export class KeyStore {
           public: kp.publicKey,
           private: kp.secretKey,
         });
-        const slot: KeySlot = {
-          id,
-          publicKey: validated.publicKey,
-          secretKey: validated.privateKey,
-          encryptedSecretKey: KeyStore.seal(aesKey, validated.privateKey),
-          derivation: { ...definition.derivation },
-          createdAt: new Date().toISOString(),
-        };
-        staged.set(id, slot);
+        try {
+          const slot: KeySlot = {
+            id,
+            publicKey: validated.publicKey,
+            secretKey: validated.privateKey,
+            encryptedSecretKey: KeyStore.seal(aesKey, validated.privateKey),
+            derivation: { ...definition.derivation },
+            createdAt: new Date().toISOString(),
+          };
+          staged.set(id, slot);
+        } catch (error) {
+          zero(validated.publicKey);
+          zero(validated.privateKey);
+          throw error;
+        }
       }
     } catch (error) {
       for (const slot of staged.values()) wipeSlot(slot);
