@@ -238,13 +238,18 @@ export function deriveKeys(
   ids: readonly KeyId[],
 ): Map<KeyId, DerivedKeypair> {
   const out = new Map<KeyId, DerivedKeypair>();
-  for (const id of ids) {
-    const impl = KEY_IMPLS[id];
-    if (!impl)
-      throw new MajikKeyError(
-        `No derivation implementation registered for "${id}"`,
-      );
-    out.set(id, impl.derive(seed64));
+  try {
+    for (const id of ids) {
+      const impl = KEY_IMPLS[id];
+      if (!impl)
+        throw new MajikKeyError(
+          `No derivation implementation registered for "${id}"`,
+        );
+      out.set(id, impl.derive(seed64));
+    }
+    return out;
+  } catch (error) {
+    for (const pair of out.values()) pair.secretKey.fill(0);
+    throw error;
   }
-  return out;
 }
