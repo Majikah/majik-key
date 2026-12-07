@@ -2090,11 +2090,9 @@ export class MajikKey {
     publicKeyBase64: string,
     expectedFingerprint: string,
   ): Promise<void> {
-    const iv = new Uint8Array(base64ToArrayBuffer(ivBase64));
-    const ciphertext = new Uint8Array(base64ToArrayBuffer(ciphertextBase64));
-    const mnemonicSalt = new TextEncoder().encode(
-      backupSaltFor(backupSaltVersion),
-    );
+    let iv: Uint8Array | undefined;
+    let ciphertext: Uint8Array | undefined;
+    let mnemonicSalt: Uint8Array | undefined;
     let keyBytes: Uint8Array | undefined;
     let plain: Uint8Array | null | undefined;
 
@@ -2129,6 +2127,10 @@ export class MajikKey {
     };
 
     try {
+      iv = new Uint8Array(base64ToArrayBuffer(ivBase64));
+      ciphertext = new Uint8Array(base64ToArrayBuffer(ciphertextBase64));
+      mnemonicSalt = new TextEncoder().encode(backupSaltFor(backupSaltVersion));
+
       if (backupKdfVersion === KDF_VERSION.ARGON2ID) {
         keyBytes = await deriveKeyFromMnemonicArgon2(mnemonic, mnemonicSalt);
         plain = aesGcmDecrypt(keyBytes, iv, ciphertext);
@@ -2162,9 +2164,9 @@ export class MajikKey {
     } finally {
       if (keyBytes) secureFill.call(keyBytes, 0);
       if (plain) secureFill.call(plain, 0);
-      secureFill.call(iv, 0);
-      secureFill.call(ciphertext, 0);
-      secureFill.call(mnemonicSalt, 0);
+      if (iv) secureFill.call(iv, 0);
+      if (ciphertext) secureFill.call(ciphertext, 0);
+      if (mnemonicSalt) secureFill.call(mnemonicSalt, 0);
     }
   }
 
