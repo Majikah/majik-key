@@ -47,6 +47,7 @@ import {
 
 import {
   KDF_VERSION,
+  KDF_PROFILES,
   LEGACY_MAJIK_MNEMONIC_SALT,
   BACKUP_SALT_WRITE_VERSION,
   backupSaltFor,
@@ -1959,7 +1960,12 @@ export class MajikKey {
         ["deriveKey"],
       );
       return await crypto.subtle.deriveKey(
-        { name: "PBKDF2", salt, iterations: 200_000, hash: "SHA-256" },
+        {
+          name: "PBKDF2",
+          salt,
+          iterations: KDF_PROFILES.BACKUP_PBKDF2_V1.iterations,
+          hash: "SHA-256",
+        },
         keyMaterial,
         { name: "AES-GCM", length: 256 },
         false,
