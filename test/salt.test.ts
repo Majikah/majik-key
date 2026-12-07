@@ -130,6 +130,41 @@ describe("mnemonic backup salt generations", () => {
     ).rejects.toThrow(/Unsupported mnemonic backup salt version/);
   });
 
+  it("rejects an authenticated backup ciphertext containing the wrong X25519 secret", async () => {
+    const x = deriveKeys(new Uint8Array(mnemonicToSeedSync(V.mnemonic)), [
+      KeyId.X25519,
+    ]).get(KeyId.X25519)!;
+    const wrongSecret = new Uint8Array(32).fill(0x73);
+    const key = await deriveKeyFromMnemonicArgon2(
+      V.mnemonic,
+      enc(LEGACY_MAJIK_MNEMONIC_SALT),
+    );
+    const iv = generateRandomBytes(IV_LENGTH);
+    let ciphertext: Uint8Array | undefined;
+    try {
+      ciphertext = aesGcmEncrypt(key, iv, wrongSecret);
+      const forged = utf8ToBase64(
+        JSON.stringify({
+          id: V.fingerprint,
+          iv: arrayToBase64(iv),
+          ciphertext: arrayToBase64(ciphertext),
+          publicKey: arrayToBase64(x.publicKey),
+          fingerprint: V.fingerprint,
+          backupKdfVersion: 2,
+        }),
+      );
+      await expect(
+        MajikKey.importFromMnemonicBackup(forged, V.mnemonic, PASS),
+      ).rejects.toThrow(/Decrypted mnemonic backup secret does not match/);
+    } finally {
+      key.fill(0);
+      iv.fill(0);
+      wrongSecret.fill(0);
+      if (ciphertext) ciphertext.fill(0);
+      x.secretKey.fill(0);
+    }
+  });
+
   it("rejects mnemonic backups whose public identity metadata was substituted", async () => {
     const base = JSON.parse(base64ToUtf8(await legacyArgonBackup()));
     const forged = utf8ToBase64(
