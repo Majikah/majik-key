@@ -31,7 +31,8 @@
     }
   },
   "bin": {
-    "mjkkey": "./dist/cli.js"
+    "mjkkey": "./dist/cli.js",
+    "majik-key": "./dist/cli.js"
   },
   "files": [
     "dist"
@@ -91,7 +92,7 @@
     "test:keystore": "vitest run test/keys/key-store.test.ts",
     "test:keyimpls": "vitest run test/keys/key-impls.test.ts",
     "test:vectors": "vitest run test/test-vectors.test.ts",
-    "test:cli": "vitest run test/cli.test.ts"
+    "test:cli": "vitest run test/cli.test.ts test/cli"
   },
   "dependencies": {
     "@majikah/majik-contact": "^0.2.0",
