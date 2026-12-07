@@ -865,6 +865,10 @@ export class MajikKey {
           throw new MajikKeyError(`Dangerous secret supplied for absent key "${id}"`);
         }
         const decoded = base64ToUint8Array(value);
+        if (arrayToBase64(decoded) !== value) {
+          secureFill.call(decoded, 0);
+          throw new MajikKeyError(`Non-canonical base64 secret material for "${id}"`);
+        }
         const previous = secrets.get(id);
         if (previous) {
           if (!equalBytesConstantTime(previous, decoded)) {
