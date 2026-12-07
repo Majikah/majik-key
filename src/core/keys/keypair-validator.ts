@@ -64,11 +64,16 @@ function ed25519PublicFromSecret(privateKey: Uint8Array): Uint8Array {
   }
 
   const derived = ed25519.generateKeyPairFromSeed(privateKey.subarray(0, 32));
-  const embeddedPublic = privateKey.subarray(32);
-  if (!equalBytes(embeddedPublic, derived.publicKey)) {
-    throw new Error("Ed25519 secret key contains an inconsistent embedded public key");
+  try {
+    const embeddedPublic = privateKey.subarray(32);
+    if (!equalBytes(embeddedPublic, derived.publicKey)) {
+      throw new Error("Ed25519 secret key contains an inconsistent embedded public key");
+    }
+    return new Uint8Array(derived.publicKey);
+  } finally {
+    derived.secretKey.fill(0);
+    derived.publicKey.fill(0);
   }
-  return derived.publicKey;
 }
 
 function nobleAdapter(algorithm: NobleKeypairAlgorithm): KeypairAdapter {
