@@ -680,14 +680,14 @@ export class KeyStore {
   get hasOpaqueSecrets(): boolean {
     return this.#opaque.some((e) => !!e.encryptedSecretKey);
   }
-  /** Return detached public/ciphertext metadata. Secret bytes use getSecretKey(). */
+  /**
+   * Return a detached snapshot of a slot. When unlocked, secretKey is a
+   * caller-owned copy; callers MUST zero it when finished. Mutating any
+   * snapshot field never changes the store.
+   */
   slot(id: KeyId): KeySlot | undefined {
     const slot = this.#slots.get(id);
-    if (!slot) return undefined;
-    const view = cloneSlot(slot);
-    zero(view.secretKey);
-    view.secretKey = undefined;
-    return view;
+    return slot ? cloneSlot(slot) : undefined;
   }
 
   getPublicKey(id: string): Uint8Array {
