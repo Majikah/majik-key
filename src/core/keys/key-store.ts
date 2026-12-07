@@ -629,10 +629,7 @@ export class KeyStore {
       const expected = [...this.#slots.values()]
         .filter((slot) => !!slot.encryptedSecretKey)
         .map((slot) => slot.id);
-      if (
-        staged.size !== expected.length ||
-        expected.some((id) => !staged.has(id))
-      ) {
+      if (expected.some((id) => !staged.has(id))) {
         throw new MajikKeyError(
           "Secret import must provide every encrypted key in the registry",
         );
