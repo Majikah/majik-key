@@ -297,14 +297,23 @@ describe("KeyStore", () => {
     for (const blob of blobs.values()) blob.fill(0);
   });
 
-  it("rejects non-canonical base64 key material at registry and legacy boundaries", () => {
+  it("rejects non-canonical base64 and malformed public-key sizes at import boundaries", () => {
     const entries = fresh(rnd()).toEntries();
     entries[0].publicKey = "!!!!";
     expect(() => KeyStore.fromEntries(entries)).toThrow(/base64/i);
 
+    const wrongSize = fresh(rnd()).toEntries();
+    wrongSize[0].publicKey = Buffer.alloc(31).toString("base64");
+    expect(() => KeyStore.fromEntries(wrongSize)).toThrow(/exactly 32 bytes/);
+
     expect(() =>
       KeyStore.fromLegacyJSON({ publicKey: "not base64" }),
     ).toThrow(/base64/i);
+
+    const legacyWrongSize = {
+      publicKey: Buffer.alloc(31).toString("base64"),
+    };
+    expect(() => KeyStore.fromLegacyJSON(legacyWrongSize)).toThrow(/exactly 32 bytes/);
 
     const accessor = Object.defineProperty({}, "publicKey", {
       enumerable: true,
@@ -313,13 +322,31 @@ describe("KeyStore", () => {
     expect(() => KeyStore.fromLegacyJSON(accessor as any)).toThrow(/accessors/i);
   });
 
+  it("keeps currently reserved namespaces opaque instead of breaking supported-key unlock", () => {
+    const aes = rnd();
+    const entries = fresh(aes).toEntries();
+    entries.push({
+      id: KeyId.FN_DSA_512,
+      publicKey: "AAAA",
+      encryptedSecretKey: Buffer.alloc(28, 0x7b).toString("base64"),
+      derivation: { ...KEY_ALGORITHMS[KeyId.FN_DSA_512].derivation },
+    } as any);
+
+    const store = KeyStore.fromEntries(entries);
+    expect(store.ids()).not.toContain(KeyId.FN_DSA_512);
+    expect(store.hasOpaqueSecrets).toBe(true);
+    store.unlock(() => aes);
+    expect(store.isUnlocked).toBe(true);
+    expect(() => store.prepareReseal(() => aes, rnd())).toThrow(/newer library version/);
+  });
+
   it("unknown (newer-version) entries round-trip untouched and block re-seal", () => {
     const aes = rnd();
     const entries = fresh(aes).toEntries();
     const future = {
       id: "pq:future-kem-9000",
       publicKey: "AAAA",
-      encryptedSecretKey: "BBBB",
+      encryptedSecretKey: Buffer.alloc(28, 0x5a).toString("base64"),
       derivation: { scheme: "x", version: 9 },
     } as any;
     const s = KeyStore.fromEntries([...entries, future]);
