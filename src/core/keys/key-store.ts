@@ -479,10 +479,9 @@ export class KeyStore {
     return s.secretKey;
   }
 
-  /** Non-throwing detached copy of the raw secret while the store is unlocked. */
+  /** Non-throwing: the live raw secret while unlocked, if the slot has one. */
   peekSecretKey(id: string): Uint8Array | undefined {
-    const secret = this.#unlocked ? this.#slots.get(id as KeyId)?.secretKey : undefined;
-    return secret?.slice();
+    return this.#unlocked ? this.#slots.get(id as KeyId)?.secretKey : undefined;
   }
 
   /**
