@@ -46,6 +46,8 @@ interface AccountExportOptions extends OutputOptions {
   input: string;
   stdout: boolean;
   format: "mjkkey";
+  contact: boolean;
+  dangerous: boolean;
 }
 interface AccountRestoreOptions extends OutputOptions {
   input: string;
@@ -93,6 +95,9 @@ export async function runAccountExport(
   if (options.output && options.stdout) {
     throw new UsageError("--output cannot be combined with --stdout.");
   }
+  if (options.contact || options.dangerous) {
+    throw new UsageError("--format mjkkey cannot be combined with --contact or --dangerous.");
+  }
   const loaded = await loadKeyFile(options.input);
   try {
     if (loaded.dangerous) {
@@ -129,6 +134,7 @@ export async function runAccountRestore(
   const inputPath = resolveCliPath(options.input);
   const bytes = await readBytes(inputPath);
   if (!hasMJKKEYMagic(bytes)) {
+    bytes.fill(0);
     throw new UsageError(
       "The supplied file is not an MJKKEY container. Use import for mnemonic JSON/PNG/ZIP backups.",
     );
@@ -474,6 +480,11 @@ export async function runSession(
     throw new UsageError("The session command requires an interactive terminal.");
   }
   const loaded = await loadKeyFile(input);
+  if (loaded.dangerous) {
+    lockKey(loaded.key);
+    throw new UsageError("Interactive sessions require a passphrase-encrypted JSON or MJKKEY account, not dangerous plaintext JSON.");
+  }
+  lockKey(loaded.key);
   let rl: Interface | undefined = createSessionReadline();
   process.stdout.write(
     "\nMajik Key session — " + loaded.key.fingerprint + "\n" +
