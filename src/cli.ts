@@ -35,6 +35,15 @@ import {
   runMigrate,
   runPassphrase,
   runVerify,
+  runAccountExport,
+  runAccountRestore,
+  runKeypairExport,
+  runKeypairImport,
+  runKeypairInspect,
+  runKeypairValidate,
+  runSession,
+  runStatus,
+  runValidateAccount,
 } from "./cli-core/index.js";
 import type { CliResult } from "./cli-core/index.js";
 import { MNEMONIC_LANGUAGES } from "./cli-core/key.js";
@@ -276,10 +285,24 @@ Examples:
           "--language <code>",
           "Override the wordlist language stored in the backup.",
         ).choices(MNEMONIC_LANGUAGES),
-      ),
+      )
+      .addOption(
+        new Option("--format <format>", "Output format when importing an MJKKEY account.")
+          .choices(["json", "mjkkey"]),
+      )
+      .alias("restore"),
   ).action(async (backup: string, options: RawOptions) => {
     await exec(
-      () => runImport({ ...newKeyOptions(options), backup }),
+      () =>
+        backup.toLowerCase().endsWith(".mjkkey")
+          ? runAccountRestore({
+              input: backup,
+              output: options.output,
+              overwrite: Boolean(options.overwrite),
+              json: Boolean(options.json),
+              format: options.format ?? "mjkkey",
+            })
+          : runImport({ ...newKeyOptions(options), backup }),
       Boolean(options.json),
     );
   });
@@ -294,6 +317,25 @@ Examples:
         () => runInfo({ input, json: Boolean(options.json) }),
         Boolean(options.json),
       );
+    });
+
+  // ── validate / parse ────────────────────────────────────────────────────────
+  program
+    .command("validate <key>")
+    .alias("parse")
+    .description("Parse and validate a JSON or native MJKKEY account without unlocking it.")
+    .option("--json", "Emit machine-readable JSON.")
+    .action(async (input: string, options: RawOptions) => {
+      await exec(() => runValidateAccount(input), Boolean(options.json));
+    });
+
+  // ── status ──────────────────────────────────────────────────────────────────
+  program
+    .command("status <key>")
+    .description("Show account lock state, KDF, and available keypairs.")
+    .option("--json", "Emit machine-readable JSON.")
+    .action(async (input: string, options: RawOptions) => {
+      await exec(() => runStatus(input), Boolean(options.json));
     });
 
   // ── keys ───────────────────────────────────────────────────────────────────
@@ -461,7 +503,12 @@ Examples:
             "--contact",
             "Export the PUBLIC contact JSON (safe to share) instead of the key file.",
           )
-          .option("--stdout", "Print to stdout instead of writing a file."),
+          .option("--stdout", "Print to stdout instead of writing a file.")
+          .addOption(
+            new Option("--format <format>", "Export format.")
+              .choices(["json", "mjkkey"])
+              .default("json"),
+          ),
         "the current directory",
       ),
     ),
@@ -479,22 +526,109 @@ Examples:
     .action(async (input: string, options: RawOptions) => {
       await exec(
         () =>
-          runExport({
-            input,
-            output: options.output,
-            overwrite: Boolean(options.overwrite),
-            passphraseStdin: Boolean(options.passphraseStdin),
-            json: Boolean(options.json),
-            contact: Boolean(options.contact),
-            stdout: Boolean(options.stdout),
-            ...saveFormat(options),
-          }),
+          options.format === "mjkkey"
+            ? runAccountExport({
+                input,
+                output: options.output,
+                overwrite: Boolean(options.overwrite),
+                json: Boolean(options.json),
+                stdout: Boolean(options.stdout),
+                contact: Boolean(options.contact),
+                dangerous: Boolean(options.dangerous),
+                format: "mjkkey",
+              })
+            : runExport({
+                input,
+                output: options.output,
+                overwrite: Boolean(options.overwrite),
+                passphraseStdin: Boolean(options.passphraseStdin),
+                json: Boolean(options.json),
+                contact: Boolean(options.contact),
+                stdout: Boolean(options.stdout),
+                ...saveFormat(options),
+              }),
         Boolean(options.json),
         Boolean(options.stdout),
       );
     });
 
   // ── backup ─────────────────────────────────────────────────────────────────
+  // ── standalone keypair management ──────────────────────────────────────────
+  const keypair = program
+    .command("keypair")
+    .description("Export, import, inspect and validate standalone keypairs.");
+
+  keypair
+    .command("export <key> <id>")
+    .description("Export one stored keypair as plaintext JSON, Base64 JSON or CBOR.")
+    .addOption(new Option("-f, --format <format>", "Standalone keypair format.").choices(["json", "base64", "cbor"]).default("cbor"))
+    .option("-o, --output <path>", "Output file.")
+    .option("--overwrite", "Replace the output file if it exists.")
+    .option("--stdout", "Write the private-key artifact to stdout.")
+    .option("--passphrase-stdin", "Read the account passphrase from the first line of stdin.")
+    .option("--i-understand-the-risk", "Acknowledge that the export contains an unencrypted private key.")
+    .option("--yes", "Skip interactive fingerprint confirmation.")
+    .option("--json", "Emit machine-readable JSON.")
+    .action(async (input: string, id: string, options: RawOptions) => {
+      await exec(
+        () => runKeypairExport({
+          input, id, format: options.format, output: options.output,
+          overwrite: Boolean(options.overwrite), stdout: Boolean(options.stdout),
+          passphraseStdin: Boolean(options.passphraseStdin),
+          iUnderstandTheRisk: Boolean(options.iUnderstandTheRisk),
+          yes: Boolean(options.yes), json: Boolean(options.json),
+        }),
+        Boolean(options.json),
+        Boolean(options.stdout),
+      );
+    });
+
+  keypair
+    .command("import <key> <keypair>")
+    .description("Import a validated standalone keypair into an account.")
+    .option("-o, --output <path>", "Output account file; defaults to editing the account in place.")
+    .option("--overwrite", "Replace the output file if it exists.")
+    .option("--format <format>", "Input keypair format (auto-detected from .cbor otherwise).")
+    .option("--passphrase-stdin", "Read the destination account passphrase from stdin.")
+    .option("--json", "Emit machine-readable JSON.")
+    .action(async (input: string, keypairFile: string, options: RawOptions) => {
+      await exec(
+        () => runKeypairImport({
+          input, keypair: keypairFile, format: options.format,
+          output: options.output, overwrite: Boolean(options.overwrite),
+          passphraseStdin: Boolean(options.passphraseStdin), json: Boolean(options.json),
+        }),
+        Boolean(options.json),
+      );
+    });
+
+  keypair
+    .command("inspect <keypair>")
+    .description("Parse a standalone keypair and show metadata and key sizes without printing secrets.")
+    .option("--format <format>", "Input format. Defaults to JSON (or CBOR for .cbor files).")
+    .option("--json", "Emit machine-readable JSON.")
+    .action(async (input: string, options: RawOptions) => {
+      await exec(() => runKeypairInspect({ input, format: options.format }), Boolean(options.json));
+    });
+
+  keypair
+    .command("validate <keypair>")
+    .alias("parse")
+    .description("Validate standalone keypair encoding and public/private correspondence.")
+    .option("--format <format>", "Input format. Defaults to JSON (or CBOR for .cbor files).")
+    .option("--json", "Emit machine-readable JSON.")
+    .action(async (input: string, options: RawOptions) => {
+      await exec(() => runKeypairValidate({ input, format: options.format }), Boolean(options.json));
+    });
+
+  // ── interactive account session ────────────────────────────────────────────
+  program
+    .command("session <key>")
+    .description("Open an in-memory account session with explicit lock/unlock commands.")
+    .action(async (input: string) => {
+      await exec(() => runSession(input), false);
+    });
+
   addWriteOptions(
     program
       .command("backup <key>")

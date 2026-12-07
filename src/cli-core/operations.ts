@@ -215,11 +215,18 @@ async function saveBack(
   /** Editing a file in place is the whole point of the command — no --overwrite needed. */
   const overwrite = options.overwrite || target === loaded.path;
 
-  await writeJsonSecure(
-    target,
-    serializeKey(key, { dangerous: loaded.dangerous, registryOnly: false }),
-    overwrite,
-  );
+  if (target.toLowerCase().endsWith(".mjkkey")) {
+    if (loaded.dangerous) {
+      throw new UsageError("Cannot convert a dangerous plaintext key file to MJKKEY.");
+    }
+    await writeSecureFile(target, key.toMJKKEYBytes(), overwrite);
+  } else {
+    await writeJsonSecure(
+      target,
+      serializeKey(key, { dangerous: loaded.dangerous, registryOnly: false }),
+      overwrite,
+    );
+  }
 
   return target;
 }
