@@ -696,47 +696,65 @@ export class KeyStore {
         "This account holds keys from a newer library version. Upgrade the library before changing the passphrase.",
       );
     const out = new Map<KeyId, Uint8Array>();
-    for (const slot of this.#slots.values()) {
-      if (!slot.encryptedSecretKey) continue;
-      const view = resolverSlot(slot);
-      let aesKey: Uint8Array;
-      try {
-        aesKey = oldKeyFor(view);
-      } finally {
-        wipeSlot(view);
-      }
-      const plain = KeyStore.open(
-        aesKey,
-        slot.encryptedSecretKey,
-        `${slot.id} secret key`,
-      );
-      try {
-        const validated = validateKeypairInput({
-          id: slot.id,
-          public: slot.publicKey,
-          private: plain,
-        });
-        zero(validated.publicKey);
-        zero(validated.privateKey);
-        out.set(slot.id, KeyStore.seal(newKey, plain));
-      } catch (error) {
-        throw new MajikKeyError(
-          `Decrypted secret for "${slot.id}" does not match its stored public key`,
-          error,
+    try {
+      for (const slot of this.#slots.values()) {
+        if (!slot.encryptedSecretKey) continue;
+        const view = resolverSlot(slot);
+        let aesKey: Uint8Array;
+        try {
+          aesKey = oldKeyFor(view);
+        } finally {
+          wipeSlot(view);
+        }
+        const plain = KeyStore.open(
+          aesKey,
+          slot.encryptedSecretKey,
+          `${slot.id} secret key`,
         );
-      } finally {
-        zero(plain);
+        try {
+          const validated = validateKeypairInput({
+            id: slot.id,
+            public: slot.publicKey,
+            private: plain,
+          });
+          zero(validated.publicKey);
+          zero(validated.privateKey);
+          out.set(slot.id, KeyStore.seal(newKey, plain));
+        } catch (error) {
+          throw new MajikKeyError(
+            `Decrypted secret for "${slot.id}" does not match its stored public key`,
+            error,
+          );
+        } finally {
+          zero(plain);
+        }
       }
+      return out;
+    } catch (error) {
+      for (const blob of out.values()) zero(blob);
+      out.clear();
+      throw error;
     }
-    return out;
   }
 
   commitReseal(blobs: ReadonlyMap<KeyId, Uint8Array>): void {
+    const expected = [...this.#slots.values()]
+      .filter((slot) => !!slot.encryptedSecretKey)
+      .map((slot) => slot.id);
+    if (blobs.size !== expected.length) {
+      throw new MajikKeyError("Reseal commit must contain every encrypted key exactly once");
+    }
+    for (const id of expected) {
+      if (!blobs.has(id)) {
+        throw new MajikKeyError(`Reseal commit is missing encrypted key "${id}"`);
+      }
+    }
+
     const staged = new Map<KeyId, Uint8Array>();
     try {
       for (const [id, blob] of blobs) {
         const slot = this.#slots.get(id);
-        if (!slot || !slot.encryptedSecretKey) {
+        if (!slot || !slot.encryptedSecretKey || !expected.includes(id)) {
           throw new MajikKeyError(`Cannot reseal unknown or public-only key "${id}"`);
         }
         if (
@@ -746,7 +764,7 @@ export class KeyStore {
         ) {
           throw new MajikKeyError(`Invalid resealed ciphertext for "${id}"`);
         }
-        staged.set(id, blob.slice());
+        staged.set(id, new Uint8Array(blob));
       }
     } catch (error) {
       for (const blob of staged.values()) zero(blob);
