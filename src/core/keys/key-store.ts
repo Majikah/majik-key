@@ -24,6 +24,7 @@ import {
 } from "../crypto/crypto-provider.js";
 import { arrayToBase64, base64ToUint8Array } from "../utils.js";
 import { KeyId } from "./key-id.js";
+import { validateKeypairInput } from "./keypair-validator.js";
 import { KEY_ALGORITHMS, getAlgorithm, knownKeyIds } from "./registry.js";
 import type { DerivedKeypair } from "./key-impls.js";
 import type { KeyDerivation, KeyEntryJSON } from "./types.js";
@@ -275,7 +276,7 @@ export class KeyStore {
   getPublicKey(id: string): Uint8Array {
     const s = this.slots.get(id as KeyId);
     if (!s) throw new MajikKeyError(`No "${id}" key on this account`);
-    return s.publicKey;
+    return s.publicKey.slice();
   }
 
   getSecretKey(id: string): Uint8Array {
@@ -296,11 +297,30 @@ export class KeyStore {
    * (fromDangerousJSON). Every id must already have a slot.
    */
   attachSecrets(secrets: ReadonlyMap<string, Uint8Array>): void {
-    for (const [id, secret] of secrets) {
-      const s = this.slots.get(id as KeyId);
-      if (!s)
-        throw new MajikKeyError(`Secret supplied for unknown key "${id}"`);
-      s.secretKey = secret;
+    const staged = new Map<KeyId, Uint8Array>();
+    try {
+      for (const [id, secret] of secrets) {
+        const slot = this.slots.get(id as KeyId);
+        if (!slot)
+          throw new MajikKeyError(`Secret supplied for unknown key "${id}"`);
+
+        const validated = validateKeypairInput({
+          id,
+          public: slot.publicKey,
+          private: secret,
+        });
+        zero(validated.publicKey);
+        staged.set(slot.id, validated.privateKey);
+      }
+    } catch (error) {
+      for (const secret of staged.values()) zero(secret);
+      throw error;
+    }
+
+    for (const [id, secret] of staged) {
+      const slot = this.slots.get(id)!;
+      zero(slot.secretKey);
+      slot.secretKey = secret;
     }
     this._unlocked = true;
   }
@@ -323,14 +343,27 @@ export class KeyStore {
     try {
       for (const slot of this.slots.values()) {
         if (!slot.encryptedSecretKey) continue;
-        staged.set(
-          slot.id,
-          KeyStore.open(
-            keyFor(slot),
-            slot.encryptedSecretKey,
-            `${slot.id} secret key`,
-          ),
+        const plaintext = KeyStore.open(
+          keyFor(slot),
+          slot.encryptedSecretKey,
+          `${slot.id} secret key`,
         );
+        try {
+          const validated = validateKeypairInput({
+            id: slot.id,
+            public: slot.publicKey,
+            private: plaintext,
+          });
+          zero(validated.publicKey);
+          zero(validated.privateKey);
+          staged.set(slot.id, plaintext);
+        } catch (error) {
+          zero(plaintext);
+          throw new MajikKeyError(
+            `Decrypted secret for "${slot.id}" does not match its stored public key`,
+            error,
+          );
+        }
       }
     } catch (e) {
       for (const p of staged.values()) zero(p);
@@ -415,11 +448,15 @@ export class KeyStore {
         ...(s.encryptedSecretKey
           ? { encryptedSecretKey: arrayToBase64(s.encryptedSecretKey) }
           : {}),
-        derivation: s.derivation,
+        derivation: { ...s.derivation },
         ...(s.createdAt ? { createdAt: s.createdAt } : {}),
       };
     });
-    return [...known, ...this.opaque];
+    const opaque = this.opaque.map((entry) => ({
+      ...entry,
+      derivation: { ...entry.derivation },
+    }));
+    return [...known, ...opaque];
   }
 
   /** Flat pre-registry fields — for `toJSON({ legacy: true })` so older readers keep working. */

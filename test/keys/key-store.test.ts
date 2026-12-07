@@ -48,6 +48,37 @@ describe("KeyStore", () => {
     expect(sha(b.getSecretKey(KeyId.BTC))).toBe(V[KeyId.BTC].secretKeySha256);
   });
 
+  it("rejects a substituted public key even when the encrypted secret is unchanged", () => {
+    const aes = rnd();
+    const entries = fresh(aes).toEntries();
+    const substituted = Uint8Array.from(Buffer.from(entries[0].publicKey, "base64"));
+    substituted[0] ^= 0x01;
+    entries[0] = { ...entries[0], publicKey: b64(substituted) };
+
+    const store = KeyStore.fromEntries(entries);
+    expect(() => store.unlock(() => aes)).toThrow(/does not match its stored public key/);
+    expect(store.isUnlocked).toBe(false);
+    for (const id of IDS) {
+      expect(() => store.getSecretKey(id)).toThrow(/locked/);
+    }
+  });
+
+  it("attachSecrets validates keypair correspondence atomically", () => {
+    const original = fresh(rnd());
+    const other = fresh(rnd());
+    const locked = KeyStore.fromEntries(original.toEntries());
+    const unrelated = new Map(
+      [...other.exportSecrets()].map(([id, secret]) => [id, secret.slice()]),
+    );
+
+    expect(() => locked.attachSecrets(unrelated)).toThrow(/does not match/);
+    expect(locked.isUnlocked).toBe(false);
+    for (const id of IDS) {
+      expect(() => locked.getSecretKey(id)).toThrow(/locked/);
+    }
+    for (const secret of unrelated.values()) secret.fill(0);
+  });
+
   it("unlock is atomic: a wrong key leaves the store fully locked", () => {
     const aes = rnd();
     const b = KeyStore.fromEntries(fresh(aes).toEntries());
