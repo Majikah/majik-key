@@ -407,13 +407,21 @@ Its private material is plaintext in every standalone export format.
 
     majik-key keypair inspect ./ml-dsa-87.cbor
     majik-key keypair validate ./ml-dsa-87.cbor
-    majik-key keypair import ./bob.mjkkey ./ml-dsa-87.cbor
+    majik-key keypair import ./bob.mjkkey ./ml-dsa-87.cbor \
+      --mnemonic-file ./bob.mnemonic.json
 
 Supported standalone formats are byte-array JSON, Base64 JSON, and deterministic
-CBOR. Validation checks the public/private correspondence through the library's
+CBOR. Parsing checks the public/private correspondence through the library's
 registry-aware validator. Derived views cannot be imported as independent keys.
-The destination account passphrase is required for import; legacy PBKDF2
-accounts are migrated to Argon2id before the keypair is added.
+
+Import requires **both** the destination account recovery phrase and its
+passphrase. Supply the phrase with `--mnemonic-file <path>`, set
+`MAJIK_KEY_MNEMONIC`, or enter it at the hidden prompt. The phrase is never
+accepted as an argv value. The CLI verifies that the phrase derives the account's
+identity and the exact imported keypair before persisting any change. A valid
+keypair from a different seed is rejected. The destination passphrase is checked
+separately and legacy PBKDF2 accounts are migrated to Argon2id before the pair
+is sealed into the account.
 
 Security: standalone exports contain unencrypted private key material.
 Files are created with owner-only permissions where supported. Never place

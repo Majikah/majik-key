@@ -93,10 +93,54 @@ describe("extended Majik Key CLI", () => {
     expect(await run("keypair", "validate", keypairFile, "--json")).toBe(0);
     expect(JSON.parse(stdout).id).toBe("pq:ml-kem-512");
 
-    expect(await run("keypair", "import", destination, keypairFile, "--json")).toBe(0);
+    expect(
+      await run(
+        "keypair", "import", destination, keypairFile,
+        "--mnemonic-file", generated.mnemonicFile, "--json",
+      ),
+    ).toBe(0);
     expect(await run("keys", destination, "--json")).toBe(0);
     expect(JSON.parse(stdout).keys.map((entry: any) => entry.id)).toContain("pq:ml-kem-512");
   }, 300_000);
+
+  it("rejects standalone keypair imports from a different recovery phrase", async () => {
+    const destination = join(dir, "destination.json");
+    const destinationMnemonic = join(dir, "destination.mnemonic.json");
+    expect(
+      await run(
+        "generate", "--size", "12", "--mnemonic-out", destinationMnemonic,
+        "-o", destination, "--json",
+      ),
+    ).toBe(0);
+
+    const foreign = join(dir, "foreign.json");
+    const foreignMnemonic = join(dir, "foreign.mnemonic.json");
+    expect(
+      await run(
+        "generate", "--size", "12", "--keys", "ml-kem-512",
+        "--mnemonic-out", foreignMnemonic, "-o", foreign, "--json",
+      ),
+    ).toBe(0);
+
+    const pairFile = join(dir, "foreign-ml-kem-512.cbor");
+    expect(
+      await run(
+        "keypair", "export", foreign, "pq:ml-kem-512",
+        "--format", "cbor", "--i-understand-the-risk", "--yes",
+        "-o", pairFile, "--json",
+      ),
+    ).toBe(0);
+
+    expect(
+      await run(
+        "keypair", "import", destination, pairFile,
+        "--mnemonic-file", destinationMnemonic, "--json",
+      ),
+    ).toBe(1);
+
+    expect(await run("keys", destination, "--json")).toBe(0);
+    expect(JSON.parse(stdout).keys.map((entry: any) => entry.id)).not.toContain("pq:ml-kem-512");
+  }, 360_000);
 
   it("keeps interactive sessions unavailable in non-TTY execution", async () => {
     const source = join(dir, "source.json");

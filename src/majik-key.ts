@@ -114,6 +114,13 @@ export type { MajikKeypairInput } from "./core/keys/keypair-handle.js";
 
 const secureFill = Uint8Array.prototype.fill;
 
+function equalBytesConstantTime(left: Uint8Array, right: Uint8Array): boolean {
+  if (left.length !== right.length) return false;
+  let difference = 0;
+  for (let i = 0; i < left.length; i++) difference |= left[i]! ^ right[i]!;
+  return difference === 0;
+}
+
 const SALT_SIZE = 32;
 const KEYS_VERSION = 1;
 
@@ -602,9 +609,12 @@ export class MajikKey {
    */
   static fromJSON(json: MajikKeyJSON | string): MajikKey {
     try {
+      if (typeof json === "string" && json.length > 16 * 1024 * 1024) {
+        throw new MajikKeyError("MajikKey JSON exceeds the 16 MiB input limit");
+      }
       const parsed: MajikKeyJSON =
         typeof json === "string" ? JSON.parse(json) : json;
-      const anyParsed = parsed as any;
+      const anyParsed = MajikKeyValidator.validateObjectBoundary(parsed);
 
       let store: KeyStore;
       let base: {
@@ -921,15 +931,24 @@ export class MajikKey {
     mnemonic: string,
     passphrase: string,
   ): Promise<KeyId[]> {
+    let salt: Uint8Array | undefined;
+    let aesKey: Uint8Array | undefined;
+    let seed64: Uint8Array | undefined;
+    let identityDerived: ReturnType<typeof deriveKeys> | undefined;
+    let derived: ReturnType<typeof deriveKeys> | undefined;
+    let verifiedSecret: Uint8Array | undefined;
+    let committed = false;
+
     try {
       MajikKeyValidator.validateMnemonic(mnemonic);
       MajikKeyValidator.validatePassphrase(passphrase);
-      if (!this.isArgon2id)
+      if (!this.isArgon2id) {
         throw new MajikKeyError(
           "Account is on the legacy KDF. Call migrate(passphrase) before addKeys().",
         );
+      }
 
-      // resolveRequestedKeys validates status/implementation; we only add what was asked for AND is missing.
+      // Resolve the entire request before deriving or mutating anything.
       const resolved = resolveRequestedKeys(ids);
       const toAdd = [...new Set(ids)].filter(
         (id) => resolved.includes(id) && !this._store.has(id),
@@ -937,78 +956,121 @@ export class MajikKey {
       if (toAdd.length === 0) return [];
 
       const wordlist = await MajikKey._getWordlist(this._mnemonicLanguage);
-      if (!validateMnemonic(mnemonic, wordlist))
+      if (!validateMnemonic(mnemonic, wordlist)) {
         throw new MajikKeyError("Invalid BIP39 mnemonic phrase");
-
-      const salt = new Uint8Array(base64ToArrayBuffer(this._salt));
-      const aesKey = await MajikKey._deriveVaultKey(passphrase, salt);
-      const seed64 = await mnemonicToSeed(mnemonic);
-      try {
-        // 1) passphrase must be right
-        const xBlob = this._store.slot(KeyId.X25519)!.encryptedSecretKey;
-        if (!xBlob)
-          throw new MajikKeyError("Account has no encrypted X25519 key");
-        KeyStore.open(aesKey, xBlob, "classic:x25519 secret key");
-
-        // 2) mnemonic must belong to this account
-        const probe = deriveKeys(seed64, [KeyId.X25519]).get(KeyId.X25519)!;
-        if (fingerprintFromPublicRaw(probe.publicKey) !== this._fingerprint)
-          throw new MajikKeyError(
-            "That mnemonic does not belong to this account",
-          );
-
-        // 3) derive + seal + add
-        const derived = deriveKeys(seed64, toAdd);
-        for (const [id, kp] of derived) {
-          const slot: KeySlot = {
-            id,
-            publicKey: kp.publicKey,
-            encryptedSecretKey: KeyStore.seal(aesKey, kp.secretKey),
-            derivation: KEY_ALGORITHMS[id].derivation,
-            createdAt: new Date().toISOString(),
-          };
-          if (this.isUnlocked) slot.secretKey = kp.secretKey;
-          else secureFill.call(kp.secretKey, 0);
-          this._store.add(slot);
-        }
-        return toAdd;
-      } finally {
-        secureFill.call(aesKey, 0);
-        secureFill.call(seed64, 0);
-        secureFill.call(salt, 0);
       }
+
+      salt = new Uint8Array(base64ToArrayBuffer(this._salt));
+      aesKey = await MajikKey._deriveVaultKey(passphrase, salt);
+      seed64 = await mnemonicToSeed(mnemonic);
+
+      const x25519Slot = this._store.slot(KeyId.X25519);
+      if (!x25519Slot?.encryptedSecretKey) {
+        throw new MajikKeyError("Account has no encrypted X25519 key");
+      }
+
+      // Passphrase validation and seed provenance are independent checks.
+      verifiedSecret = KeyStore.open(
+        aesKey,
+        x25519Slot.encryptedSecretKey,
+        "classic:x25519 secret key",
+      );
+
+      identityDerived = deriveKeys(seed64, [KeyId.X25519]);
+      const identity = identityDerived.get(KeyId.X25519);
+      if (
+        !identity ||
+        !equalBytesConstantTime(identity.publicKey, x25519Slot.publicKey) ||
+        !verifiedSecret ||
+        !equalBytesConstantTime(identity.secretKey, verifiedSecret) ||
+        fingerprintFromPublicRaw(identity.publicKey) !== this._fingerprint
+      ) {
+        throw new MajikKeyError(
+          "That mnemonic does not belong to this account",
+        );
+      }
+
+      // Stage every new slot first. If derivation or sealing fails, no registry
+      // entries have been added and all derived secret buffers are wiped.
+      derived = deriveKeys(seed64, toAdd);
+      const slots: KeySlot[] = [];
+      for (const [id, kp] of derived) {
+        const slot: KeySlot = {
+          id,
+          publicKey: kp.publicKey,
+          encryptedSecretKey: KeyStore.seal(aesKey, kp.secretKey),
+          derivation: KEY_ALGORITHMS[id].derivation,
+          createdAt: new Date().toISOString(),
+        };
+        if (this.isUnlocked) slot.secretKey = kp.secretKey;
+        slots.push(slot);
+      }
+
+      this._store.addMany(slots);
+      committed = true;
+      return toAdd;
     } catch (err) {
       if (err instanceof MajikKeyError) throw err;
       throw new MajikKeyError("Failed to add keys", err);
+    } finally {
+      if (verifiedSecret) secureFill.call(verifiedSecret, 0);
+      if (aesKey) secureFill.call(aesKey, 0);
+      if (seed64) secureFill.call(seed64, 0);
+      if (salt) secureFill.call(salt, 0);
+      for (const pair of identityDerived?.values() ?? []) {
+        secureFill.call(pair.secretKey, 0);
+      }
+      // On success an unlocked store owns these buffers. Locked stores only
+      // keep ciphertext; failed operations always wipe staged plaintext keys.
+      if (!committed || !this.isUnlocked) {
+        for (const pair of derived?.values() ?? []) {
+          secureFill.call(pair.secretKey, 0);
+        }
+      }
     }
   }
 
-
   /**
-   * Import one validated standalone keypair into this account.
+   * Import one standalone keypair only when it is deterministically derived
+   * from this account's original BIP-39 recovery phrase.
    *
-   * The destination passphrase is required to seal the imported private key
-   * under the account's existing Argon2id vault key. The account's current
-   * lock state is preserved.
+   * The recovery phrase proves key provenance; the destination passphrase
+   * proves authority to modify this encrypted vault. They are separate checks.
+   * Both are required. Standalone keypair validity alone cannot prove which
+   * mnemonic produced it.
    *
-   * Accepts a MajikKeypair instance, byte-array/base64 JSON object, JSON
-   * string, or CBOR Uint8Array/ArrayBuffer.
+   * The account's current lock state is preserved. No registry mutation occurs
+   * until the phrase, account identity, imported public/private pair and vault
+   * passphrase have all been verified.
    *
    * @returns the namespace id that was added
    */
   async addKeypair(
     input: MajikKeypairInput,
+    mnemonic: string,
     passphrase: string,
   ): Promise<KeyId> {
     let imported: MajikKeypair | undefined;
     let privateKey: Uint8Array | undefined;
+    let publicKey: Uint8Array | undefined;
     let salt: Uint8Array | undefined;
     let aesKey: Uint8Array | undefined;
+    let seed64: Uint8Array | undefined;
+    let verifiedSecret: Uint8Array | undefined;
+    let identityDerived: ReturnType<typeof deriveKeys> | undefined;
+    let keypairDerived: ReturnType<typeof deriveKeys> | undefined;
+    let pendingSlot: KeySlot | undefined;
+    let registered = false;
 
     try {
       if (input instanceof MajikKeypair) {
-        // Always take a detached, validated copy. Never wipe caller-owned memory.
-        imported = MajikKeypair.fromJSON(input.toJSON());
+        // Read the values and re-validate into a detached instance. Do not
+        // dispatch through a caller-overridable toJSON() implementation.
+        imported = MajikKeypair.fromJSON({
+          id: input.id,
+          public: input.public,
+          private: input.private,
+        });
       } else if (input instanceof Uint8Array || input instanceof ArrayBuffer) {
         imported = MajikKeypair.fromCBOR(input);
       } else {
@@ -1036,9 +1098,49 @@ export class MajikKey {
         );
       }
 
+      MajikKeyValidator.validateMnemonic(mnemonic);
       MajikKeyValidator.validatePassphrase(passphrase);
+
+      const wordlist = await MajikKey._getWordlist(this._mnemonicLanguage);
+      if (!validateMnemonic(mnemonic, wordlist)) {
+        throw new MajikKeyError("Invalid BIP39 mnemonic phrase");
+      }
+
+      // Keep independent copies; never wipe caller-owned buffers.
       privateKey = imported.private.slice();
-      const publicKey = imported.public.slice();
+      publicKey = imported.public.slice();
+      seed64 = await mnemonicToSeed(mnemonic);
+
+      // First prove that the supplied phrase is this account's phrase by
+      // re-deriving the identity key anchored in the account fingerprint.
+      identityDerived = deriveKeys(seed64, [KeyId.X25519]);
+      const identity = identityDerived.get(KeyId.X25519);
+      const x25519Slot = this._store.slot(KeyId.X25519);
+      if (
+        !identity ||
+        !x25519Slot ||
+        !equalBytesConstantTime(identity.publicKey, x25519Slot.publicKey) ||
+        fingerprintFromPublicRaw(identity.publicKey) !== this._fingerprint
+      ) {
+        throw new MajikKeyError(
+          "That recovery phrase does not belong to this account",
+        );
+      }
+
+      // Then prove both halves of the imported pair are exactly the output of
+      // the account's deterministic derivation recipe for this namespace.
+      keypairDerived = deriveKeys(seed64, [id]);
+      const expected = keypairDerived.get(id);
+      if (
+        !expected ||
+        !equalBytesConstantTime(expected.publicKey, publicKey) ||
+        !equalBytesConstantTime(expected.secretKey, privateKey)
+      ) {
+        throw new MajikKeyError(
+          `The imported "${id}" keypair was not derived from this account's recovery phrase`,
+        );
+      }
+
       salt = new Uint8Array(base64ToArrayBuffer(this._salt));
       aesKey = await MajikKey._deriveVaultKey(
         passphrase,
@@ -1046,44 +1148,64 @@ export class MajikKey {
         KDF_VERSION.ARGON2ID,
       );
 
-      const x25519Slot = this._store.slot(KeyId.X25519);
-      if (!x25519Slot?.encryptedSecretKey) {
+      if (!x25519Slot.encryptedSecretKey) {
         throw new MajikKeyError(
           "Account has no encrypted X25519 key to verify the passphrase against",
         );
       }
 
-      const verifiedSecret = KeyStore.open(
+      verifiedSecret = KeyStore.open(
         aesKey,
         x25519Slot.encryptedSecretKey,
         "classic:x25519 secret key",
       );
-      secureFill.call(verifiedSecret, 0);
+      const expectedIdentity = identityDerived.get(KeyId.X25519);
+      if (
+        !expectedIdentity ||
+        !equalBytesConstantTime(expectedIdentity.secretKey, verifiedSecret)
+      ) {
+        throw new MajikKeyError(
+          "The destination vault's X25519 secret does not match its mnemonic-derived identity",
+        );
+      }
 
-      const slot: KeySlot = {
+      pendingSlot = {
         id,
-        publicKey,
+        publicKey: publicKey.slice(),
         encryptedSecretKey: KeyStore.seal(aesKey, privateKey),
         derivation: definition.derivation,
         createdAt: new Date().toISOString(),
       };
 
       // Match the store's current state: locked stores receive only ciphertext.
-      if (this.isUnlocked) slot.secretKey = privateKey.slice();
-      this._store.add(slot);
+      if (this.isUnlocked) pendingSlot.secretKey = privateKey.slice();
+      this._store.add(pendingSlot);
+      registered = true;
       return id;
     } catch (err) {
       if (err instanceof MajikKeyError) throw err;
       throw new MajikKeyError("Failed to add standalone keypair", err);
     } finally {
+      if (!registered && pendingSlot?.secretKey) {
+        secureFill.call(pendingSlot.secretKey, 0);
+      }
+      if (verifiedSecret) secureFill.call(verifiedSecret, 0);
+      if (seed64) secureFill.call(seed64, 0);
       if (privateKey) secureFill.call(privateKey, 0);
+      if (publicKey) secureFill.call(publicKey, 0);
       if (salt) secureFill.call(salt, 0);
       if (aesKey) secureFill.call(aesKey, 0);
+      for (const pair of identityDerived?.values() ?? []) {
+        secureFill.call(pair.secretKey, 0);
+      }
+      for (const pair of keypairDerived?.values() ?? []) {
+        secureFill.call(pair.secretKey, 0);
+      }
       if (imported) {
         try {
           secureFill.call(imported.private, 0);
         } catch {
-          // The imported instance is an internal detached copy.
+          // Best-effort wipe of the detached parser-owned copy.
         }
       }
     }

@@ -124,14 +124,14 @@ async function confirmDangerous(
 }
 
 /** Mnemonic from a file (plain text or MnemonicJSON), env var, or hidden prompt. */
-async function readMnemonicInput(
+export async function readMnemonicInput(
   mnemonicFile: string | undefined,
 ): Promise<{ mnemonic: string; language?: string }> {
   if (!mnemonicFile) {
     return { mnemonic: await promptMnemonic() };
   }
 
-  const text = await readText(resolveCliPath(mnemonicFile));
+  const text = await readText(resolveCliPath(mnemonicFile), 32 * 1024);
   const trimmed = text.trim();
 
   if (trimmed.startsWith("{")) {

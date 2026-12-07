@@ -109,6 +109,48 @@ describe("MajikKeyBackup", () => {
       expect(restored.toJSON()).toEqual(original.toJSON());
     });
 
+    it("accepts a mnemonic JSON passphrase up to the library's supported limit", () => {
+      const phrase = "p".repeat(2048);
+      const backup = MajikKeyBackup.fromJSON({
+        id: SAMPLE_ID,
+        seed: SAMPLE_SEED,
+        phrase,
+        language: "en",
+      });
+      expect(backup.toJSON().phrase).toBe(phrase);
+    });
+
+    it("rejects seeds that exceed the BIP-39 word-count shape", () => {
+      expect(() =>
+        MajikKeyBackup.fromJSON({
+          id: SAMPLE_ID,
+          seed: SAMPLE_SEED.slice(0, 11),
+          language: "en",
+        }),
+      ).toThrow(InvalidBackupJSONError);
+    });
+
+    it("rejects oversized seed words and accessors without invoking getters", () => {
+      expect(() =>
+        MajikKeyBackup.fromJSON({
+          id: SAMPLE_ID,
+          seed: ["x".repeat(65), ...SAMPLE_SEED.slice(1)],
+        }),
+      ).toThrow(InvalidBackupJSONError);
+
+      let getterCalled = false;
+      const input = { seed: SAMPLE_SEED, id: SAMPLE_ID };
+      Object.defineProperty(input, "language", {
+        enumerable: true,
+        get() {
+          getterCalled = true;
+          throw new Error("getter should not run");
+        },
+      });
+      expect(() => MajikKeyBackup.fromJSON(input)).toThrow(InvalidBackupJSONError);
+      expect(getterCalled).toBe(false);
+    });
+
     it("rejects a payload with a non-string id", () => {
       expect(() =>
         MajikKeyBackup.fromJSON({ id: 123, seed: SAMPLE_SEED }),
@@ -319,6 +361,19 @@ describe("MajikKeyBackup", () => {
   // backup produced by an actual past build — e.g. a JSZip version
   // difference in how entries were written, or a MajikByte encoding
   // quirk from an earlier @majikah/majik-bytes release.
+  describe("ZIP hostile-input limits", () => {
+    it("rejects compressed ZIP bombs before entry decompression", async () => {
+      const zip = new JSZip();
+      zip.file("backup.json", "A".repeat(512 * 1024));
+      const bytes = await zip.generateAsync({
+        type: "uint8array",
+        compression: "DEFLATE",
+        compressionOptions: { level: 9 },
+      });
+      await expect(MajikKeyBackup.fromZIP(bytes)).rejects.toThrow(/compression-ratio|decompressed-size/i);
+    }, TIMEOUT);
+  });
+
   describe("Fixture file loading", () => {
     const FIXTURE_RELATIVE_PATH = "test/backup/sample-backup.zip";
     const FIXTURE_PATH = path.resolve(process.cwd(), FIXTURE_RELATIVE_PATH);

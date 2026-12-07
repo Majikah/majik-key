@@ -10,6 +10,7 @@ import { basename, extname } from "node:path";
 
 import { MajikKey } from "../majik-key.js";
 import { MajikKeypair } from "../core/keys/keypair-handle.js";
+import { MAX_KEYPAIR_CBOR_BYTES } from "../core/keys/keypair-cbor.js";
 import type { KeyId } from "../core/keys/key-id.js";
 import { KEY_ALGORITHMS } from "../core/keys/registry.js";
 
@@ -36,6 +37,7 @@ import {
   isInteractive,
   readHidden,
 } from "./prompt.js";
+import { readMnemonicInput } from "./operations.js";
 
 interface OutputOptions {
   output?: string;
@@ -70,6 +72,7 @@ interface KeypairImportOptions extends OutputOptions {
   input: string;
   keypair: string;
   format?: "json" | "cbor";
+  mnemonicFile?: string;
   passphraseStdin: boolean;
 }
 
@@ -213,9 +216,10 @@ export async function runStatus(
 
 async function parseKeypairFile(options: KeypairFileOptions): Promise<MajikKeypair> {
   const path = resolveCliPath(options.input);
-  const bytes = await readBytes(path);
   const format = options.format ??
     (extname(path).toLowerCase() === ".cbor" ? "cbor" : "json");
+  const maxBytes = format === "cbor" ? MAX_KEYPAIR_CBOR_BYTES : 1024 * 1024;
+  const bytes = await readBytes(path, maxBytes);
   try {
     if (format === "cbor") return MajikKeypair.fromCBOR(bytes);
     return MajikKeypair.fromJSON(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
@@ -410,6 +414,7 @@ export async function runKeypairImport(
       input: options.keypair,
       format: options.format,
     });
+    const { mnemonic } = await readMnemonicInput(options.mnemonicFile);
     const passphrase = await getPassphrase({
       stdin: options.passphraseStdin,
       envVar: ENV_PASSPHRASE,
@@ -419,7 +424,7 @@ export async function runKeypairImport(
     }
     const migrated = !loaded.key.isArgon2id;
     if (migrated) await loaded.key.migrate(passphrase);
-    const id = await loaded.key.addKeypair(pair, passphrase);
+    const id = await loaded.key.addKeypair(pair, mnemonic, passphrase);
     const file = await persistAccount(loaded, options);
     return {
       ok: true,
