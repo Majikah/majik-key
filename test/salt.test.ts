@@ -104,6 +104,21 @@ describe("mnemonic backup salt generations", () => {
       ),
     ).rejects.toThrow(/invalid mnemonic/);
   });
+  it("preserves an independent legacy account id during mnemonic backup import", async () => {
+    const base = JSON.parse(base64ToUtf8(await legacyArgonBackup()));
+    base.id = "legacy-external-account-id";
+    const backup = utf8ToBase64(JSON.stringify(base));
+
+    const restored = await MajikKey.importFromMnemonicBackup(
+      backup,
+      V.mnemonic,
+      PASS,
+    );
+
+    expect(restored.id).toBe("legacy-external-account-id");
+    expect(restored.fingerprint).toBe(V.fingerprint);
+  });
+
   it("a pre-0.8 backup (legacy 'MajikMessage…' salt, no version field) still imports", async () => {
     const old = await legacyArgonBackup();
     const re = await MajikKey.importFromMnemonicBackup(old, V.mnemonic, PASS);
