@@ -348,9 +348,13 @@ describe("KeyStore", () => {
       publicKey: "AAAA",
       encryptedSecretKey: Buffer.alloc(28, 0x5a).toString("base64"),
       derivation: { scheme: "x", version: 9 },
+      newEntryField: { preserve: true, metadata: ["opaque", 2] },
     } as any;
     const s = KeyStore.fromEntries([...entries, future]);
     expect(s.toEntries().at(-1)).toEqual(future);
+    const exposed = s.toEntries().at(-1)! as any;
+    exposed.newEntryField.metadata[0] = "mutated";
+    expect((s.toEntries().at(-1)! as any).newEntryField.metadata[0]).toBe("opaque");
     expect(s.ids()).not.toContain("pq:future-kem-9000" as any);
     expect(() => s.prepareReseal(() => aes, rnd())).toThrow(
       /newer library version/,
