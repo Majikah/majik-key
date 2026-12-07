@@ -83,9 +83,9 @@ function cloneSlot(slot: KeySlot): KeySlot {
     id: slot.id,
     publicKey: slot.publicKey.slice(),
     ...(slot.encryptedSecretKey
-      ? { encryptedSecretKey: slot.encryptedSecretKey.slice() }
+      ? { encryptedSecretKey: new Uint8Array(slot.encryptedSecretKey) }
       : {}),
-    ...(slot.secretKey ? { secretKey: slot.secretKey.slice() } : {}),
+    ...(slot.secretKey ? { secretKey: new Uint8Array(slot.secretKey) } : {}),
     derivation: { ...slot.derivation },
     ...(slot.createdAt !== undefined ? { createdAt: slot.createdAt } : {}),
   };
@@ -624,6 +624,18 @@ export class KeyStore {
         });
         zero(validated.publicKey);
         staged.set(slot.id, validated.privateKey);
+      }
+
+      const expected = [...this.#slots.values()]
+        .filter((slot) => !!slot.encryptedSecretKey)
+        .map((slot) => slot.id);
+      if (
+        staged.size !== expected.length ||
+        expected.some((id) => !staged.has(id))
+      ) {
+        throw new MajikKeyError(
+          "Secret import must provide every encrypted key in the registry",
+        );
       }
     } catch (error) {
       for (const secret of staged.values()) zero(secret);
