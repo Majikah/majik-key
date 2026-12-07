@@ -99,6 +99,34 @@ function resolverSlot(slot: KeySlot): KeySlot {
   return view;
 }
 
+
+const CANONICAL_BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+
+function decodeCanonicalBase64(
+  value: unknown,
+  label: string,
+  maximumBytes = 64 * 1024,
+): Uint8Array {
+  if (
+    typeof value !== "string" ||
+    value.length === 0 ||
+    value.length > Math.ceil(maximumBytes / 3) * 4 + 4 ||
+    !CANONICAL_BASE64.test(value)
+  ) {
+    throw new MajikKeyError("Invalid or oversized base64 data for " + label);
+  }
+  const decoded = base64ToUint8Array(value);
+  if (
+    decoded.length === 0 ||
+    decoded.length > maximumBytes ||
+    arrayToBase64(decoded) !== value
+  ) {
+    zero(decoded);
+    throw new MajikKeyError("Non-canonical or oversized base64 data for " + label);
+  }
+  return decoded;
+}
+
 function sameDerivation(actual: KeyDerivation, expected: KeyDerivation): boolean {
   const allowed = new Set(["scheme", "version", "info", "path", "note"]);
   if (Object.keys(actual).some((key) => !allowed.has(key))) return false;
@@ -332,10 +360,15 @@ export class KeyStore {
         throw new MajikKeyError("Invalid key entry in `keys`");
       }
       const descriptors = Object.getOwnPropertyDescriptors(e);
+      const allowedEntryFields = new Set([
+        "id", "publicKey", "encryptedSecretKey", "derivation", "createdAt",
+      ]);
       if (Reflect.ownKeys(descriptors).some((key) =>
-        typeof key !== "string" || !("value" in descriptors[key as string]!),
+        typeof key !== "string" ||
+        !allowedEntryFields.has(key) ||
+        !("value" in descriptors[key as string]!),
       )) {
-        throw new MajikKeyError("Invalid key entry: accessors and symbol properties are not allowed");
+        throw new MajikKeyError("Invalid key entry: unsupported fields, accessors or symbols are not allowed");
       }
       if (
         typeof e.id !== "string" || e.id.length === 0 || e.id.length > 128 ||
@@ -385,6 +418,19 @@ export class KeyStore {
         throw new MajikKeyError(`Duplicate key entry "${e.id}"`);
       seen.add(e.id);
       const algorithm = getAlgorithm(e.id);
+      const checkedPublic = decodeCanonicalBase64(e.publicKey, "key " + e.id + " public key");
+      zero(checkedPublic);
+      if (e.encryptedSecretKey !== undefined) {
+        const checkedEncrypted = decodeCanonicalBase64(
+          e.encryptedSecretKey,
+          "key " + e.id + " encrypted secret",
+        );
+        if (checkedEncrypted.length < IV_LENGTH + 16) {
+          zero(checkedEncrypted);
+          throw new MajikKeyError("Invalid encrypted secret length for key " + e.id);
+        }
+        zero(checkedEncrypted);
+      }
       if (!algorithm) {
         store.#opaque.push({
           id: e.id,
@@ -402,9 +448,9 @@ export class KeyStore {
       }
       store.#slots.set(e.id as KeyId, {
         id: e.id as KeyId,
-        publicKey: base64ToUint8Array(e.publicKey),
+        publicKey: decodeCanonicalBase64(e.publicKey, "key " + e.id + " public key"),
         encryptedSecretKey: e.encryptedSecretKey
-          ? base64ToUint8Array(e.encryptedSecretKey)
+          ? decodeCanonicalBase64(e.encryptedSecretKey, "key " + e.id + " encrypted secret")
           : undefined,
         derivation: { ...e.derivation },
         createdAt: e.createdAt,
@@ -415,22 +461,72 @@ export class KeyStore {
 
   /** Tier 1 migration: wrap the flat pre-registry fields. No secrets, no KDF needed. */
   static fromLegacyJSON(j: LegacyKeyJSON): KeyStore {
+    if (
+      !j ||
+      typeof j !== "object" ||
+      Array.isArray(j) ||
+      (Object.getPrototypeOf(j) !== Object.prototype && Object.getPrototypeOf(j) !== null)
+    ) {
+      throw new MajikKeyError("Legacy key JSON must be a plain data object");
+    }
+    const descriptors = Object.getOwnPropertyDescriptors(j);
+    const allowedFields = new Set(
+      LEGACY_FIELDS.flatMap(([, publicField, encryptedField]) => [
+        publicField,
+        encryptedField,
+      ]),
+    );
+    for (const key of Reflect.ownKeys(descriptors)) {
+      if (
+        typeof key !== "string" ||
+        !allowedFields.has(key as keyof LegacyKeyJSON) ||
+        !("value" in descriptors[key as string]!)
+      ) {
+        throw new MajikKeyError("Legacy key JSON contains unsupported fields or accessors");
+      }
+    }
+
     const store = new KeyStore();
-    for (const [id, pubField, encField] of LEGACY_FIELDS) {
-      const pub = j[pubField];
-      if (!pub) continue;
-      const enc = j[encField];
+    for (const [id, publicField, encryptedField] of LEGACY_FIELDS) {
+      const publicValue = descriptors[publicField as string]?.value;
+      const encryptedValue = descriptors[encryptedField as string]?.value;
+      if (publicValue === undefined) {
+        if (encryptedValue !== undefined) {
+          throw new MajikKeyError("Legacy encrypted secret for " + id + " has no public key");
+        }
+        continue;
+      }
+      if (typeof publicValue !== "string" || publicValue.length > 64 * 1024) {
+        throw new MajikKeyError("Invalid legacy public key for " + id);
+      }
+      if (encryptedValue !== undefined &&
+        (typeof encryptedValue !== "string" || encryptedValue.length > 64 * 1024)) {
+        throw new MajikKeyError("Invalid legacy encrypted secret for " + id);
+      }
+      const publicKey = decodeCanonicalBase64(publicValue, "legacy public key " + id);
+      let encryptedSecretKey: Uint8Array | undefined;
+      if (encryptedValue !== undefined) {
+        encryptedSecretKey = decodeCanonicalBase64(
+          encryptedValue,
+          "legacy encrypted secret " + id,
+        );
+        if (encryptedSecretKey.length < IV_LENGTH + 16) {
+          zero(publicKey);
+          zero(encryptedSecretKey);
+          throw new MajikKeyError("Invalid legacy encrypted secret length for " + id);
+        }
+      }
       store.#slots.set(id, {
         id,
-        publicKey: base64ToUint8Array(pub),
-        encryptedSecretKey: enc ? base64ToUint8Array(enc) : undefined,
-        derivation: KEY_ALGORITHMS[id].derivation,
+        publicKey,
+        encryptedSecretKey,
+        derivation: { ...KEY_ALGORITHMS[id].derivation },
       });
     }
-    if (!store.#slots.has(KeyId.X25519))
-      throw new MajikKeyError(
-        "Legacy key JSON is missing the X25519 public key",
-      );
+    if (!store.#slots.has(KeyId.X25519)) {
+      for (const slot of store.#slots.values()) wipeSlot(slot);
+      throw new MajikKeyError("Legacy key JSON is missing the X25519 public key");
+    }
     return store;
   }
 
