@@ -164,7 +164,7 @@ export class KeyStore {
             e.encryptedSecretKey.length === 0 ||
             e.encryptedSecretKey.length > 64 * 1024))
       ) {
-        throw new MajikKeyError("Invalid or oversized key entry in `keys`");
+        throw new MajikKeyError("Invalid key entry in `keys`: malformed or oversized key material");
       }
       if (
         !e.derivation ||

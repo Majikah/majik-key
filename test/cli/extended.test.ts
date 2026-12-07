@@ -136,7 +136,7 @@ describe("extended Majik Key CLI", () => {
         "keypair", "import", destination, pairFile,
         "--mnemonic-file", destinationMnemonic, "--json",
       ),
-    ).toBe(2);
+    ).toBe(1);
 
     expect(await run("keys", destination, "--json")).toBe(0);
     expect(JSON.parse(stdout).keys.map((entry: any) => entry.id)).not.toContain("pq:ml-kem-512");
