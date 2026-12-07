@@ -522,7 +522,13 @@ export class KeyStore {
         (typeof encryptedValue !== "string" || encryptedValue.length > 64 * 1024)) {
         throw new MajikKeyError("Invalid legacy encrypted secret for " + id);
       }
-      const publicKey = decodeCanonicalBase64(publicValue, "legacy public key " + id);
+      const encodedPublicKey = decodeCanonicalBase64(publicValue, "legacy public key " + id);
+      let publicKey: Uint8Array;
+      try {
+        publicKey = validatePublicKeyInput(id, encodedPublicKey);
+      } finally {
+        zero(encodedPublicKey);
+      }
       let encryptedSecretKey: Uint8Array | undefined;
       if (encryptedValue !== undefined) {
         encryptedSecretKey = decodeCanonicalBase64(
