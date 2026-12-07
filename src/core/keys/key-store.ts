@@ -221,10 +221,10 @@ function copySlotForAdmission(input: unknown): KeySlot {
 }
 
 export class KeyStore {
-  private readonly slots = new Map<KeyId, KeySlot>();
+  readonly #slots = new Map<KeyId, KeySlot>();
   /** Entries whose id this library version doesn't know. Preserved verbatim. */
-  private readonly opaque: KeyEntryJSON[] = [];
-  private _unlocked = false;
+  readonly #opaque: KeyEntryJSON[] = [];
+  #unlocked = false;
 
   // ── crypto primitives (same on-disk format as every blob since v1) ────────
   static seal(aesKey: Uint8Array, plaintext: Uint8Array): Uint8Array {
@@ -305,7 +305,7 @@ export class KeyStore {
       throw error;
     }
 
-    for (const [id, slot] of staged) store.slots.set(id, slot);
+    for (const [id, slot] of staged) store.#slots.set(id, slot);
     store._unlocked = true;
     return store;
   }
@@ -386,7 +386,7 @@ export class KeyStore {
       seen.add(e.id);
       const algorithm = getAlgorithm(e.id);
       if (!algorithm) {
-        store.opaque.push({
+        store.#opaque.push({
           id: e.id,
           publicKey: e.publicKey,
           encryptedSecretKey: e.encryptedSecretKey,
@@ -400,7 +400,7 @@ export class KeyStore {
           `Unsupported derivation scheme/version for known key "${e.id}"`,
         );
       }
-      store.slots.set(e.id as KeyId, {
+      store.#slots.set(e.id as KeyId, {
         id: e.id as KeyId,
         publicKey: base64ToUint8Array(e.publicKey),
         encryptedSecretKey: e.encryptedSecretKey
@@ -420,14 +420,14 @@ export class KeyStore {
       const pub = j[pubField];
       if (!pub) continue;
       const enc = j[encField];
-      store.slots.set(id, {
+      store.#slots.set(id, {
         id,
         publicKey: base64ToUint8Array(pub),
         encryptedSecretKey: enc ? base64ToUint8Array(enc) : undefined,
         derivation: KEY_ALGORITHMS[id].derivation,
       });
     }
-    if (!store.slots.has(KeyId.X25519))
+    if (!store.#slots.has(KeyId.X25519))
       throw new MajikKeyError(
         "Legacy key JSON is missing the X25519 public key",
       );
@@ -437,27 +437,27 @@ export class KeyStore {
   // ── queries ───────────────────────────────────────────────────────────────
 
   get isUnlocked(): boolean {
-    return this._unlocked;
+    return this.#unlocked;
   }
   has(id: string): boolean {
-    return this.slots.has(id as KeyId);
+    return this.#slots.has(id as KeyId);
   }
   hasAll(ids: readonly string[]): boolean {
     return ids.every((i) => this.has(i));
   }
   missing(ids: readonly KeyId[]): KeyId[] {
-    return ids.filter((i) => !this.slots.has(i));
+    return ids.filter((i) => !this.#slots.has(i));
   }
   /** Stored ids in canonical registry order. */
   ids(): KeyId[] {
-    return knownKeyIds().filter((id) => this.slots.has(id));
+    return knownKeyIds().filter((id) => this.#slots.has(id));
   }
   get hasOpaqueSecrets(): boolean {
-    return this.opaque.some((e) => !!e.encryptedSecretKey);
+    return this.#opaque.some((e) => !!e.encryptedSecretKey);
   }
   /** Return detached public/ciphertext metadata. Secret bytes use getSecretKey(). */
   slot(id: KeyId): KeySlot | undefined {
-    const slot = this.slots.get(id);
+    const slot = this.#slots.get(id);
     if (!slot) return undefined;
     const view = cloneSlot(slot);
     zero(view.secretKey);
@@ -466,22 +466,22 @@ export class KeyStore {
   }
 
   getPublicKey(id: string): Uint8Array {
-    const s = this.slots.get(id as KeyId);
+    const s = this.#slots.get(id as KeyId);
     if (!s) throw new MajikKeyError(`No "${id}" key on this account`);
     return s.publicKey.slice();
   }
 
   getSecretKey(id: string): Uint8Array {
-    const s = this.slots.get(id as KeyId);
+    const s = this.#slots.get(id as KeyId);
     if (!s) throw new MajikKeyError(`No "${id}" key on this account`);
-    if (!this._unlocked || !s.secretKey)
+    if (!this.#unlocked || !s.secretKey)
       throw new MajikKeyError("MajikKey is locked. Call unlock() first.");
     return s.secretKey;
   }
 
   /** Non-throwing detached copy of the raw secret while the store is unlocked. */
   peekSecretKey(id: string): Uint8Array | undefined {
-    const secret = this._unlocked ? this.slots.get(id as KeyId)?.secretKey : undefined;
+    const secret = this.#unlocked ? this.#slots.get(id as KeyId)?.secretKey : undefined;
     return secret?.slice();
   }
 
@@ -493,7 +493,7 @@ export class KeyStore {
     const staged = new Map<KeyId, Uint8Array>();
     try {
       for (const [id, secret] of secrets) {
-        const slot = this.slots.get(id as KeyId);
+        const slot = this.#slots.get(id as KeyId);
         if (!slot)
           throw new MajikKeyError(`Secret supplied for unknown key "${id}"`);
 
@@ -511,19 +511,19 @@ export class KeyStore {
     }
 
     for (const [id, secret] of staged) {
-      const slot = this.slots.get(id)!;
+      const slot = this.#slots.get(id)!;
       zero(slot.secretKey);
       slot.secretKey = secret;
     }
-    this._unlocked = true;
+    this.#unlocked = true;
   }
 
   /** Raw secrets of every slot (only while unlocked). Used by toDangerousJSON. */
   exportSecrets(): Map<KeyId, Uint8Array> {
-    if (!this._unlocked)
+    if (!this.#unlocked)
       throw new MajikKeyError("MajikKey is locked. Call unlock() first.");
     const out = new Map<KeyId, Uint8Array>();
-    for (const s of this.slots.values())
+    for (const s of this.#slots.values())
       if (s.secretKey) out.set(s.id, s.secretKey.slice());
     return out;
   }
@@ -534,7 +534,7 @@ export class KeyStore {
   unlock(keyFor: KeyResolver): void {
     const staged = new Map<KeyId, Uint8Array>();
     try {
-      for (const slot of this.slots.values()) {
+      for (const slot of this.#slots.values()) {
         if (!slot.encryptedSecretKey) continue;
         const view = resolverSlot(slot);
         let aesKey: Uint8Array;
@@ -570,19 +570,19 @@ export class KeyStore {
       throw e;
     }
     for (const [id, secret] of staged) {
-      const slot = this.slots.get(id)!;
+      const slot = this.#slots.get(id)!;
       zero(slot.secretKey);
       slot.secretKey = secret;
     }
-    this._unlocked = true;
+    this.#unlocked = true;
   }
 
   lock(): void {
-    for (const s of this.slots.values()) {
+    for (const s of this.#slots.values()) {
       zero(s.secretKey);
       s.secretKey = undefined;
     }
-    this._unlocked = false;
+    this.#unlocked = false;
   }
 
   // ── passphrase change / KDF migration (decrypt all → seal all → commit) ───
@@ -597,7 +597,7 @@ export class KeyStore {
         "This account holds keys from a newer library version. Upgrade the library before changing the passphrase.",
       );
     const out = new Map<KeyId, Uint8Array>();
-    for (const slot of this.slots.values()) {
+    for (const slot of this.#slots.values()) {
       if (!slot.encryptedSecretKey) continue;
       const view = resolverSlot(slot);
       let aesKey: Uint8Array;
@@ -636,7 +636,7 @@ export class KeyStore {
     const staged = new Map<KeyId, Uint8Array>();
     try {
       for (const [id, blob] of blobs) {
-        const slot = this.slots.get(id);
+        const slot = this.#slots.get(id);
         if (!slot || !slot.encryptedSecretKey) {
           throw new MajikKeyError(`Cannot reseal unknown or public-only key "${id}"`);
         }
@@ -655,7 +655,7 @@ export class KeyStore {
     }
 
     for (const [id, blob] of staged) {
-      const slot = this.slots.get(id)!;
+      const slot = this.#slots.get(id)!;
       zero(slot.encryptedSecretKey);
       slot.encryptedSecretKey = blob;
     }
@@ -675,7 +675,7 @@ export class KeyStore {
     try {
       for (const input of slots) {
         const slot = copySlotForAdmission(input);
-        if (staged.has(slot.id) || this.slots.has(slot.id)) {
+        if (staged.has(slot.id) || this.#slots.has(slot.id)) {
           wipeSlot(slot);
           throw new MajikKeyError(`"${slot.id}" already exists on this account`);
         }
@@ -686,14 +686,14 @@ export class KeyStore {
       throw error;
     }
 
-    for (const [id, slot] of staged) this.slots.set(id, slot);
+    for (const [id, slot] of staged) this.#slots.set(id, slot);
   }
 
   // ── serialization ─────────────────────────────────────────────────────────
 
   toEntries(): KeyEntryJSON[] {
     const known = this.ids().map((id): KeyEntryJSON => {
-      const s = this.slots.get(id)!;
+      const s = this.#slots.get(id)!;
       return {
         id,
         publicKey: arrayToBase64(s.publicKey),
@@ -704,7 +704,7 @@ export class KeyStore {
         ...(s.createdAt ? { createdAt: s.createdAt } : {}),
       };
     });
-    const opaque = this.opaque.map((entry) => ({
+    const opaque = this.#opaque.map((entry) => ({
       ...entry,
       derivation: { ...entry.derivation },
     }));
@@ -715,7 +715,7 @@ export class KeyStore {
   toLegacyJSON(): LegacyKeyJSON {
     const out: Partial<LegacyKeyJSON> = {};
     for (const [id, pubField, encField] of LEGACY_FIELDS) {
-      const s = this.slots.get(id);
+      const s = this.#slots.get(id);
       if (!s) continue;
       out[pubField] = arrayToBase64(s.publicKey);
       if (s.encryptedSecretKey)
