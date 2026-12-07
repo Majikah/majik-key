@@ -99,18 +99,23 @@ describe("KeyStore", () => {
     for (const id of IDS) expect(() => b.getSecretKey(id)).toThrow(/locked/);
   });
 
-  it("returns detached slot snapshots without exposing internal secrets", () => {
+  it("returns detached slot snapshots including detached secret buffers", () => {
     const store = fresh(rnd());
     const before = JSON.stringify(store.toEntries());
+    const originalSecret = store.getSecretKey(KeyId.X25519);
     const snapshot = store.slot(KeyId.X25519)!;
 
-    expect(snapshot.secretKey).toBeUndefined();
+    expect(snapshot.secretKey).toEqual(originalSecret);
+    expect(snapshot.secretKey).not.toBe(originalSecret);
     snapshot.publicKey.fill(0);
     snapshot.encryptedSecretKey!.fill(0);
+    snapshot.secretKey!.fill(0);
     snapshot.derivation.scheme = "attacker-controlled";
 
     expect(JSON.stringify(store.toEntries())).toBe(before);
-    expect(store.getSecretKey(KeyId.X25519)).toHaveLength(32);
+    expect(store.getSecretKey(KeyId.X25519)).toEqual(originalSecret);
+    snapshot.secretKey!.fill(0);
+    store.lock();
   });
 
   it("copies caller-owned keypairs when constructing from derived material", () => {
