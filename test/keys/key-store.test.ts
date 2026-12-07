@@ -347,14 +347,21 @@ describe("KeyStore", () => {
       id: "pq:future-kem-9000",
       publicKey: "AAAA",
       encryptedSecretKey: Buffer.alloc(28, 0x5a).toString("base64"),
-      derivation: { scheme: "x", version: 9 },
+      derivation: {
+        scheme: "x",
+        version: 9,
+        futureMetadata: { nested: ["derivation-extension", 3] },
+      },
       newEntryField: { preserve: true, metadata: ["opaque", 2] },
     } as any;
     const s = KeyStore.fromEntries([...entries, future]);
     expect(s.toEntries().at(-1)).toEqual(future);
     const exposed = s.toEntries().at(-1)! as any;
     exposed.newEntryField.metadata[0] = "mutated";
-    expect((s.toEntries().at(-1)! as any).newEntryField.metadata[0]).toBe("opaque");
+    exposed.derivation.futureMetadata.nested[0] = "mutated";
+    const roundTripped = s.toEntries().at(-1)! as any;
+    expect(roundTripped.newEntryField.metadata[0]).toBe("opaque");
+    expect(roundTripped.derivation.futureMetadata.nested[0]).toBe("derivation-extension");
     expect(s.ids()).not.toContain("pq:future-kem-9000" as any);
     expect(() => s.prepareReseal(() => aes, rnd())).toThrow(
       /newer library version/,
