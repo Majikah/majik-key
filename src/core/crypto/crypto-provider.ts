@@ -222,7 +222,11 @@ export function deriveKeyFromPassphrase(
   keyLen = 32,
 ): Uint8Array {
   const pw = new TextEncoder().encode(passphrase);
-  return deriveKey(SHA256, pw, salt, iterations, keyLen);
+  try {
+    return deriveKey(SHA256, pw, salt, iterations, keyLen);
+  } finally {
+    secureFill.call(pw, 0);
+  }
 }
 
 /**
@@ -236,23 +240,41 @@ export function deriveKeyFromMnemonic(
   keyLen = 32,
 ): Uint8Array {
   const m = new TextEncoder().encode(mnemonic);
-  return deriveKey(SHA256, m, salt, iterations, keyLen);
+  try {
+    return deriveKey(SHA256, m, salt, iterations, keyLen);
+  } finally {
+    secureFill.call(m, 0);
+  }
 }
 
+/**
+ * Derive an X25519 shared secret using the strict StableLib API.
+ *
+ * Inputs are copied and checked for the RFC 7748 32-byte encoding. The
+ * implementation rejects an all-zero shared secret, which can result from
+ * low-order peer public inputs. Callers MUST feed the result into a
+ * protocol-specific KDF with transcript/context binding; this raw primitive
+ * does not authenticate the peer or provide a complete secure channel.
+ */
 export function x25519SharedSecret(
   privRaw: Uint8Array,
   pubRaw: Uint8Array,
 ): Uint8Array {
-  // Use @stablelib/x25519 for scalar multiplication / shared secret
+  if (!(privRaw instanceof Uint8Array) || privRaw.length !== 32) {
+    throw new TypeError("X25519 private key must be exactly 32 bytes");
+  }
+  if (!(pubRaw instanceof Uint8Array) || pubRaw.length !== 32) {
+    throw new TypeError("X25519 public key must be exactly 32 bytes");
+  }
+
   const priv = new Uint8Array(privRaw);
   const pub = new Uint8Array(pubRaw);
-  if ((x25519 as any).scalarMult) {
-    return (x25519 as any).scalarMult(priv, pub) as Uint8Array;
+  try {
+    return x25519.sharedKey(priv, pub, true);
+  } finally {
+    secureFill.call(priv, 0);
+    secureFill.call(pub, 0);
   }
-  if ((x25519 as any).sharedKey) {
-    return (x25519 as any).sharedKey(priv, pub) as Uint8Array;
-  }
-  throw new Error("@stablelib/x25519: compatible API not found");
 }
 
 export function sha256(input: string): string {

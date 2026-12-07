@@ -82,6 +82,26 @@ describe("mnemonic backup salt generations", () => {
     expect(re.fingerprint).toBe(V.fingerprint);
     expect(re.backup).toBe(old);
   });
+  it("rejects unknown mnemonic-backup KDF versions instead of using PBKDF2", async () => {
+    const base = JSON.parse(base64ToUtf8(await legacyArgonBackup()));
+    const unsupported = utf8ToBase64(
+      JSON.stringify({ ...base, backupKdfVersion: 99 }),
+    );
+    await expect(
+      MajikKey.importFromMnemonicBackup(unsupported, V.mnemonic, PASS),
+    ).rejects.toThrow(/Unsupported KDF version/);
+  });
+
+  it("rejects unknown mnemonic-backup salt versions instead of using the legacy salt", async () => {
+    const base = JSON.parse(base64ToUtf8(await legacyArgonBackup()));
+    const unsupported = utf8ToBase64(
+      JSON.stringify({ ...base, backupSaltVersion: 99 }),
+    );
+    await expect(
+      MajikKey.importFromMnemonicBackup(unsupported, V.mnemonic, PASS),
+    ).rejects.toThrow(/Unsupported mnemonic backup salt version/);
+  });
+
   it("lying about the salt generation fails (no silent fallback)", async () => {
     const old = JSON.parse(base64ToUtf8(await legacyArgonBackup()));
     const forged = utf8ToBase64(

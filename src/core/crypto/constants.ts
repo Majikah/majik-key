@@ -31,8 +31,17 @@ export type BACKUP_SALT_VERSION = (typeof BACKUP_SALT_VERSION)[keyof typeof BACK
  */
 export const BACKUP_SALT_WRITE_VERSION: BACKUP_SALT_VERSION = BACKUP_SALT_VERSION.CURRENT;
 
-export const backupSaltFor = (v: number | undefined): string =>
-  v === BACKUP_SALT_VERSION.CURRENT ? MAJIK_MNEMONIC_SALT : LEGACY_MAJIK_MNEMONIC_SALT;
+export const backupSaltFor = (v: number | undefined): string => {
+  switch (v) {
+    case undefined:
+    case BACKUP_SALT_VERSION.LEGACY:
+      return LEGACY_MAJIK_MNEMONIC_SALT;
+    case BACKUP_SALT_VERSION.CURRENT:
+      return MAJIK_MNEMONIC_SALT;
+    default:
+      throw new RangeError(`Unsupported mnemonic backup salt version: ${String(v)}`);
+  }
+};
 
 /**
  * ⚠️ FROZEN. This string is part of the legacy-v1 ML-DSA-87 derivation
