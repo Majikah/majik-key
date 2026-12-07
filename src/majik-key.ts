@@ -660,6 +660,15 @@ export class MajikKey {
         });
       }
 
+      if (base.id !== base.fingerprint) {
+        throw new MajikKeyError(
+          "Invalid MajikKey JSON: account id must match its X25519 fingerprint",
+        );
+      }
+      if (!Number.isFinite(Date.parse(base.timestamp))) {
+        throw new MajikKeyError("Invalid MajikKey JSON: timestamp must be a valid date");
+      }
+
       const identitySlot = store.slot(KeyId.X25519);
       if (!identitySlot?.encryptedSecretKey) {
         throw new MajikKeyError(
@@ -831,6 +840,15 @@ export class MajikKey {
         throw new MajikKeyError(
           "Invalid MajikKeyDangerousJSON: fingerprint does not match classic:x25519 public key",
         );
+      }
+
+      if (anyParsed.id !== anyParsed.fingerprint) {
+        throw new MajikKeyError(
+          "Invalid MajikKeyDangerousJSON: account id must match its X25519 fingerprint",
+        );
+      }
+      if (!Number.isFinite(Date.parse(anyParsed.timestamp as string))) {
+        throw new MajikKeyError("Invalid MajikKeyDangerousJSON: timestamp must be a valid date");
       }
 
       const secrets = new Map<string, Uint8Array>();
