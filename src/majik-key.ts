@@ -268,7 +268,7 @@ export class MajikKey {
     this.#salt = init.salt;
     this.#backup = init.backup;
     this.#label = init.label || "";
-    this.#timestamp = init.timestamp || new Date();
+    this.#timestamp = init.timestamp ? new Date(init.timestamp.getTime()) : new Date();
     this.#kdfVersion = init.kdfVersion ?? KDF_VERSION.PBKDF2;
     this.#mnemonicLanguage = init.mnemonicLanguage || "en";
   }
