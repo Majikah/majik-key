@@ -380,6 +380,18 @@ describe("KeyStore: peek / attach / export", () => {
     s.lock();
     expect(s.peekSecretKey(KeyId.ED25519)).toBeUndefined();
   });
+  it("does not mark a store unlocked when an encrypted key secret is omitted", () => {
+    const original = fresh(rnd());
+    const locked = KeyStore.fromEntries(original.toEntries());
+    const partial = new Map<KeyId, Uint8Array>([
+      [KeyId.X25519, original.getSecretKey(KeyId.X25519).slice()],
+    ]);
+
+    expect(() => locked.attachSecrets(partial)).toThrow(/every encrypted key/);
+    expect(locked.isUnlocked).toBe(false);
+    for (const secret of partial.values()) secret.fill(0);
+  });
+
   it("attachSecrets unlocks a public-only store; exportSecrets returns them", () => {
     const a = fresh(rnd());
     const secrets = new Map(
