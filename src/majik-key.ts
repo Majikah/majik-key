@@ -657,11 +657,18 @@ export class MajikKey {
           );
       } else {
         const validated = MajikKeyValidator.validateJSON(parsed);
-        base = validated as any;
+        base = validated;
         store = KeyStore.fromLegacyJSON({
-          ...anyParsed,
           publicKey: validated.publicKey,
           encryptedPrivateKey: validated.encryptedPrivateKey,
+          mlKemPublicKey: validated.mlKemPublicKey,
+          encryptedMlKemSecretKey: validated.encryptedMlKemSecretKey,
+          edPublicKey: validated.edPublicKey,
+          encryptedEdSecretKey: validated.encryptedEdSecretKey,
+          mlDsaPublicKey: validated.mlDsaPublicKey,
+          encryptedMlDsaSecretKey: validated.encryptedMlDsaSecretKey,
+          btcPublicKey: validated.btcPublicKey,
+          encryptedBtcSecretKey: validated.encryptedBtcSecretKey,
         });
       }
 
@@ -831,7 +838,18 @@ export class MajikKey {
       if (hasRegistry) MajikKey._validateRegistryJSON(anyParsed);
       const store = hasRegistry
         ? KeyStore.fromEntries(anyParsed.keys as any)
-        : KeyStore.fromLegacyJSON(anyParsed as any);
+        : KeyStore.fromLegacyJSON({
+            publicKey: anyParsed.publicKey as string,
+            encryptedPrivateKey: anyParsed.encryptedPrivateKey as string | undefined,
+            mlKemPublicKey: anyParsed.mlKemPublicKey as string | undefined,
+            encryptedMlKemSecretKey: anyParsed.encryptedMlKemSecretKey as string | undefined,
+            edPublicKey: anyParsed.edPublicKey as string | undefined,
+            encryptedEdSecretKey: anyParsed.encryptedEdSecretKey as string | undefined,
+            mlDsaPublicKey: anyParsed.mlDsaPublicKey as string | undefined,
+            encryptedMlDsaSecretKey: anyParsed.encryptedMlDsaSecretKey as string | undefined,
+            btcPublicKey: anyParsed.btcPublicKey as string | undefined,
+            encryptedBtcSecretKey: anyParsed.encryptedBtcSecretKey as string | undefined,
+          });
       importedStore = store;
       if (!store.slot(KeyId.X25519)?.encryptedSecretKey) {
         throw new MajikKeyError(
