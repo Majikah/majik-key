@@ -1478,6 +1478,7 @@ export class MajikKey {
     let oldPrimary: Uint8Array | undefined;
     let oldArgon: Uint8Array | undefined;
     let newKey: Uint8Array | undefined;
+    let resealedBlobs: Map<KeyId, Uint8Array> | undefined;
     try {
       oldPrimary = await MajikKey._deriveVaultKey(
         currentPassphrase,
@@ -1498,18 +1499,22 @@ export class MajikKey {
         newSalt,
         KDF_VERSION.ARGON2ID,
       );
-      const blobs = this.#store.prepareReseal(
+      resealedBlobs = this.#store.prepareReseal(
         (slot) => (slot.id === KeyId.X25519 ? oldPrimary! : oldArgon!),
         newKey,
       );
-      this.#store.commitReseal(blobs);
+      this.#store.commitReseal(resealedBlobs);
       this.#salt = arrayToBase64(newSalt);
       this.#kdfVersion = KDF_VERSION.ARGON2ID;
     } finally {
       if (oldPrimary) secureFill.call(oldPrimary, 0);
       if (oldArgon && oldArgon !== oldPrimary) secureFill.call(oldArgon, 0);
       if (newKey) secureFill.call(newKey, 0);
+      if (resealedBlobs) {
+        for (const blob of resealedBlobs.values()) secureFill.call(blob, 0);
+      }
       secureFill.call(oldSalt, 0);
+      secureFill.call(newSalt, 0);
     }
   }
 
