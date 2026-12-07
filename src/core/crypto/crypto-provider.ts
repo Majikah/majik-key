@@ -8,7 +8,7 @@ import { hash, SHA256 } from "@stablelib/sha256";
 import * as x25519 from "@stablelib/x25519";
 import { arrayToBase64 } from "../utils.js";
 import { argon2id as nobleArgon2id } from "@noble/hashes/argon2.js";
-import { ARGON2_PARAMS } from "./constants.js";
+import { KDF_PROFILES } from "./constants.js";
 import { ml_kem768 } from "@noble/post-quantum/ml-kem.js";
 import { argon2id as hashWasmArgon2id } from "hash-wasm";
 
@@ -70,7 +70,12 @@ export function aesGcmDecrypt(
   const aes = new AES(keyBytes);
   const gcm = new GCM(aes);
   const result = gcm.open(iv, ciphertext);
-  return result ? result.slice() : null;
+  if (!result) return null;
+  try {
+    return new Uint8Array(result);
+  } finally {
+    secureFill.call(result, 0);
+  }
 }
 
 // ─── WASM-first Argon2id with @noble/hashes fallback ─────────────────────────
@@ -179,11 +184,13 @@ export async function deriveKeyFromPassphraseArgon2(
   salt: Uint8Array,
 ): Promise<Uint8Array> {
   const pw = new TextEncoder().encode(passphrase);
+  let result: Uint8Array | undefined;
   try {
-    const result = await _argon2id(pw, salt, ARGON2_PARAMS.PASSPHRASE);
-    return result.slice();
+    result = await _argon2id(pw, salt, KDF_PROFILES.VAULT_ARGON2ID_V2);
+    return new Uint8Array(result);
   } finally {
     secureFill.call(pw, 0);
+    if (result) secureFill.call(result, 0);
   }
 }
 /**
@@ -199,11 +206,13 @@ export async function deriveKeyFromMnemonicArgon2(
   salt: Uint8Array,
 ): Promise<Uint8Array> {
   const m = new TextEncoder().encode(mnemonic);
+  let result: Uint8Array | undefined;
   try {
-    const result = await _argon2id(m, salt, ARGON2_PARAMS.MNEMONIC);
-    return result.slice(); // ← force a copy out of WASM memory
+    result = await _argon2id(m, salt, KDF_PROFILES.BACKUP_ARGON2ID_V2);
+    return new Uint8Array(result); // Detach from the WASM/native result buffer.
   } finally {
     secureFill.call(m, 0);
+    if (result) secureFill.call(result, 0);
   }
 }
 
@@ -218,11 +227,15 @@ export async function deriveKeyFromMnemonicArgon2(
 export function deriveKeyFromPassphrase(
   passphrase: string,
   salt: Uint8Array,
-  iterations = 250000,
-  keyLen = 32,
+  iterations = KDF_PROFILES.VAULT_PBKDF2_V1.iterations,
+  keyLen = KDF_PROFILES.VAULT_PBKDF2_V1.keyLength,
 ): Uint8Array {
   const pw = new TextEncoder().encode(passphrase);
-  return deriveKey(SHA256, pw, salt, iterations, keyLen);
+  try {
+    return deriveKey(SHA256, pw, salt, iterations, keyLen);
+  } finally {
+    secureFill.call(pw, 0);
+  }
 }
 
 /**
@@ -232,27 +245,45 @@ export function deriveKeyFromPassphrase(
 export function deriveKeyFromMnemonic(
   mnemonic: string,
   salt: Uint8Array,
-  iterations = 200000,
-  keyLen = 32,
+  iterations = KDF_PROFILES.BACKUP_PBKDF2_V1.iterations,
+  keyLen = KDF_PROFILES.BACKUP_PBKDF2_V1.keyLength,
 ): Uint8Array {
   const m = new TextEncoder().encode(mnemonic);
-  return deriveKey(SHA256, m, salt, iterations, keyLen);
+  try {
+    return deriveKey(SHA256, m, salt, iterations, keyLen);
+  } finally {
+    secureFill.call(m, 0);
+  }
 }
 
+/**
+ * Derive an X25519 shared secret using the strict StableLib API.
+ *
+ * Inputs are copied and checked for the RFC 7748 32-byte encoding. The
+ * implementation rejects an all-zero shared secret, which can result from
+ * low-order peer public inputs. Callers MUST feed the result into a
+ * protocol-specific KDF with transcript/context binding; this raw primitive
+ * does not authenticate the peer or provide a complete secure channel.
+ */
 export function x25519SharedSecret(
   privRaw: Uint8Array,
   pubRaw: Uint8Array,
 ): Uint8Array {
-  // Use @stablelib/x25519 for scalar multiplication / shared secret
+  if (!(privRaw instanceof Uint8Array) || privRaw.length !== 32) {
+    throw new TypeError("X25519 private key must be exactly 32 bytes");
+  }
+  if (!(pubRaw instanceof Uint8Array) || pubRaw.length !== 32) {
+    throw new TypeError("X25519 public key must be exactly 32 bytes");
+  }
+
   const priv = new Uint8Array(privRaw);
   const pub = new Uint8Array(pubRaw);
-  if ((x25519 as any).scalarMult) {
-    return (x25519 as any).scalarMult(priv, pub) as Uint8Array;
+  try {
+    return x25519.sharedKey(priv, pub, true);
+  } finally {
+    secureFill.call(priv, 0);
+    secureFill.call(pub, 0);
   }
-  if ((x25519 as any).sharedKey) {
-    return (x25519 as any).sharedKey(priv, pub) as Uint8Array;
-  }
-  throw new Error("@stablelib/x25519: compatible API not found");
 }
 
 export function sha256(input: string): string {

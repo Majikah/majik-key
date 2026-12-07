@@ -14,6 +14,9 @@ import {
   LEGACY_MAJIK_SALT,
   MAJIK_SIGNATURE_SEED,
   BACKUP_SALT_WRITE_VERSION,
+  ARGON2_PARAMS,
+  KDF_PROFILES,
+  KDF_VERSION,
 } from "../src/core/crypto/constants";
 import { arrayToBase64, utf8ToBase64, base64ToUtf8 } from "../src/core/utils";
 import { deriveKeys } from "../src/core/keys/key-impls";
@@ -48,6 +51,31 @@ async function legacyArgonBackup() {
 }
 
 describe("constants", () => {
+  it("KDF profile identifiers and parameters are immutable compatibility contracts", () => {
+    expect(Object.isFrozen(KDF_VERSION)).toBe(true);
+    expect(Object.isFrozen(ARGON2_PARAMS)).toBe(true);
+    expect(Object.isFrozen(ARGON2_PARAMS.PASSPHRASE)).toBe(true);
+    expect(Object.isFrozen(KDF_PROFILES)).toBe(true);
+    expect(Object.isFrozen(KDF_PROFILES.VAULT_ARGON2ID_V2)).toBe(true);
+    expect(KDF_PROFILES.VAULT_ARGON2ID_V2).toMatchObject({
+      id: KDF_VERSION.ARGON2ID,
+      algorithm: "Argon2id",
+      purpose: "vault",
+      m: 65536,
+      t: 3,
+      p: 4,
+      dkLen: 32,
+    });
+    expect(KDF_PROFILES.BACKUP_ARGON2ID_V2).toMatchObject({
+      id: KDF_VERSION.ARGON2ID,
+      purpose: "mnemonic-backup",
+      m: 65536,
+      t: 3,
+      p: 2,
+      dkLen: 32,
+    });
+  });
+
   it("names: new MajikKey salts, legacy kept, signature seed FROZEN", () => {
     expect(MAJIK_SALT).toBe("MajikKeySalt");
     expect(MAJIK_MNEMONIC_SALT).toBe("MajikKeyMnemonicSalt");
@@ -76,12 +104,111 @@ describe("mnemonic backup salt generations", () => {
       ),
     ).rejects.toThrow(/invalid mnemonic/);
   });
+  it("preserves an independent legacy account id during mnemonic backup import", async () => {
+    const base = JSON.parse(base64ToUtf8(await legacyArgonBackup()));
+    base.id = "legacy-external-account-id";
+    const backup = utf8ToBase64(JSON.stringify(base));
+
+    const restored = await MajikKey.importFromMnemonicBackup(
+      backup,
+      V.mnemonic,
+      PASS,
+    );
+
+    expect(restored.id).toBe("legacy-external-account-id");
+    expect(restored.fingerprint).toBe(V.fingerprint);
+  });
+
   it("a pre-0.8 backup (legacy 'MajikMessage…' salt, no version field) still imports", async () => {
     const old = await legacyArgonBackup();
     const re = await MajikKey.importFromMnemonicBackup(old, V.mnemonic, PASS);
     expect(re.fingerprint).toBe(V.fingerprint);
     expect(re.backup).toBe(old);
   });
+  it("rejects unknown mnemonic-backup KDF versions instead of using PBKDF2", async () => {
+    const base = JSON.parse(base64ToUtf8(await legacyArgonBackup()));
+    const unsupported = utf8ToBase64(
+      JSON.stringify({ ...base, backupKdfVersion: 99 }),
+    );
+    await expect(
+      MajikKey.importFromMnemonicBackup(unsupported, V.mnemonic, PASS),
+    ).rejects.toThrow(/Unsupported KDF version/);
+  });
+
+  it("rejects unknown mnemonic-backup salt versions instead of using the legacy salt", async () => {
+    const base = JSON.parse(base64ToUtf8(await legacyArgonBackup()));
+    const unsupported = utf8ToBase64(
+      JSON.stringify({ ...base, backupSaltVersion: 99 }),
+    );
+    await expect(
+      MajikKey.importFromMnemonicBackup(unsupported, V.mnemonic, PASS),
+    ).rejects.toThrow(/Unsupported mnemonic backup salt version/);
+  });
+
+  it("rejects an authenticated backup ciphertext containing the wrong X25519 secret", async () => {
+    const x = deriveKeys(new Uint8Array(mnemonicToSeedSync(V.mnemonic)), [
+      KeyId.X25519,
+    ]).get(KeyId.X25519)!;
+    const wrongSecret = new Uint8Array(32).fill(0x73);
+    const key = await deriveKeyFromMnemonicArgon2(
+      V.mnemonic,
+      enc(LEGACY_MAJIK_MNEMONIC_SALT),
+    );
+    const iv = generateRandomBytes(IV_LENGTH);
+    let ciphertext: Uint8Array | undefined;
+    try {
+      ciphertext = aesGcmEncrypt(key, iv, wrongSecret);
+      const forged = utf8ToBase64(
+        JSON.stringify({
+          id: V.fingerprint,
+          iv: arrayToBase64(iv),
+          ciphertext: arrayToBase64(ciphertext),
+          publicKey: arrayToBase64(x.publicKey),
+          fingerprint: V.fingerprint,
+          backupKdfVersion: 2,
+        }),
+      );
+      await expect(
+        MajikKey.importFromMnemonicBackup(forged, V.mnemonic, PASS),
+      ).rejects.toThrow(/Decrypted mnemonic backup secret does not match/);
+    } finally {
+      key.fill(0);
+      iv.fill(0);
+      wrongSecret.fill(0);
+      if (ciphertext) ciphertext.fill(0);
+      x.secretKey.fill(0);
+    }
+  });
+
+  it("rejects mnemonic backups whose public identity metadata was substituted", async () => {
+    const base = JSON.parse(base64ToUtf8(await legacyArgonBackup()));
+    const forged = utf8ToBase64(
+      JSON.stringify({
+        ...base,
+        publicKey: arrayToBase64(new Uint8Array(32).fill(0x31)),
+      }),
+    );
+    await expect(
+      MajikKey.importFromMnemonicBackup(forged, V.mnemonic, PASS),
+    ).rejects.toThrow(/Backup identity metadata does not match/);
+  });
+
+  it("rejects malformed X25519 backup IV and ciphertext lengths", async () => {
+    const base = JSON.parse(base64ToUtf8(await legacyArgonBackup()));
+    const wrongIv = utf8ToBase64(
+      JSON.stringify({ ...base, iv: arrayToBase64(new Uint8Array(11)) }),
+    );
+    const wrongCiphertext = utf8ToBase64(
+      JSON.stringify({ ...base, ciphertext: arrayToBase64(new Uint8Array(47)) }),
+    );
+    await expect(
+      MajikKey.importFromMnemonicBackup(wrongIv, V.mnemonic, PASS),
+    ).rejects.toThrow(/IV length/);
+    await expect(
+      MajikKey.importFromMnemonicBackup(wrongCiphertext, V.mnemonic, PASS),
+    ).rejects.toThrow(/ciphertext length/);
+  });
+
   it("lying about the salt generation fails (no silent fallback)", async () => {
     const old = JSON.parse(base64ToUtf8(await legacyArgonBackup()));
     const forged = utf8ToBase64(

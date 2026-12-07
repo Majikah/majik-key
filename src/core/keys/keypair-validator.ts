@@ -64,11 +64,16 @@ function ed25519PublicFromSecret(privateKey: Uint8Array): Uint8Array {
   }
 
   const derived = ed25519.generateKeyPairFromSeed(privateKey.subarray(0, 32));
-  const embeddedPublic = privateKey.subarray(32);
-  if (!equalBytes(embeddedPublic, derived.publicKey)) {
-    throw new Error("Ed25519 secret key contains an inconsistent embedded public key");
+  try {
+    const embeddedPublic = privateKey.subarray(32);
+    if (!equalBytes(embeddedPublic, derived.publicKey)) {
+      throw new Error("Ed25519 secret key contains an inconsistent embedded public key");
+    }
+    return new Uint8Array(derived.publicKey);
+  } finally {
+    derived.secretKey.fill(0);
+    derived.publicKey.fill(0);
   }
-  return derived.publicKey;
 }
 
 function nobleAdapter(algorithm: NobleKeypairAlgorithm): KeypairAdapter {
@@ -290,6 +295,45 @@ function resolveId(
     );
   }
   return matches[0];
+}
+
+/**
+ * Normalize and validate public-only material for a supported stored namespace.
+ * This is used when a locked account admits a new public/encrypted key slot.
+ */
+export function validatePublicKeyInput(
+  requestedId: unknown,
+  value: unknown,
+): Uint8Array {
+  if (
+    typeof requestedId !== "string" ||
+    requestedId.length === 0 ||
+    requestedId.length > 128
+  ) {
+    throw new MajikKeyError("The key namespace must be a non-empty string");
+  }
+  const definition = getAlgorithm(requestedId);
+  const adapter = ADAPTERS[requestedId as KeyIdType];
+  if (
+    !definition ||
+    definition.kind !== "stored" ||
+    !definition.implemented ||
+    (definition.status !== "stable" && definition.status !== "experimental") ||
+    !adapter
+  ) {
+    throw new MajikKeyError(
+      `Key namespace "${requestedId}" has no supported stored public-key validator`,
+    );
+  }
+
+  const publicKey = toBytes(value, "public");
+  if (publicKey.length !== adapter.publicKeyLength) {
+    publicKey.fill(0);
+    throw new MajikKeyError(
+      `Public key for "${requestedId}" must contain exactly ${adapter.publicKeyLength} bytes`,
+    );
+  }
+  return publicKey;
 }
 
 /**

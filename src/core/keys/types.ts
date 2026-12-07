@@ -31,6 +31,8 @@ export interface KeyEntryJSON {
   encryptedSecretKey?: string;
   derivation: KeyDerivation;
   createdAt?: string;
+  /** Forward-compatible data fields retained only for opaque newer key ids. */
+  [extension: string]: unknown;
 }
 
 export interface KeyAlgorithmDefinition {

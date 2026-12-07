@@ -47,11 +47,13 @@ import {
 
 import {
   KDF_VERSION,
+  KDF_PROFILES,
   LEGACY_MAJIK_MNEMONIC_SALT,
   BACKUP_SALT_WRITE_VERSION,
   backupSaltFor,
 } from "./core/crypto/constants.js";
 import { MajikKeyValidator } from "./core/validator.js";
+import { BACKUP_FORMAT_VERSION } from "./core/backup/types.js";
 import { MajikKeyError } from "./core/error.js";
 import type {
   BitcoinRawPublicKey,
@@ -102,6 +104,7 @@ import {
 } from "./core/keys/registry.js";
 import { deriveKeys } from "./core/keys/key-impls.js";
 import { KeyStore, KeySlot } from "./core/keys/key-store.js";
+import { validateKeypairInput } from "./core/keys/keypair-validator.js";
 import { KeyInfo, MajikKeypair } from "./core/keys/keypair-handle.js";
 import type { MajikKeypairInput } from "./core/keys/keypair-handle.js";
 import { MajikKeyMJKKEY } from "./majik-key-mjkkey.js";
@@ -240,80 +243,80 @@ interface MajikKeyInit {
  * See core/keys/registry.ts for every supported algorithm and its status.
  */
 export class MajikKey {
-  private readonly _id: string;
-  private readonly _publicKey: X25519RawKey;
-  private readonly _publicKeyBase64: string;
-  private readonly _fingerprint: string;
-  private readonly _backup: string;
-  private readonly _timestamp: Date;
-  private readonly _mnemonicLanguage: MnemonicLanguage;
+  readonly #id: string;
+  readonly #publicKey: X25519RawKey;
+  readonly #publicKeyBase64: string;
+  readonly #fingerprint: string;
+  readonly #backup: string;
+  readonly #timestamp: Date;
+  readonly #mnemonicLanguage: MnemonicLanguage;
 
-  private readonly _store: KeyStore;
-  private _salt: string;
-  private _label: string;
-  private _kdfVersion: KDF_VERSION;
+  readonly #store: KeyStore;
+  #salt: string;
+  #label: string;
+  #kdfVersion: KDF_VERSION;
 
   /** @experimental derived view over classic:ed25519; cached while unlocked */
-  private _solanaKeypairMaterial?: SolanaKeypairMaterial;
+  #solanaKeypairMaterial?: SolanaKeypairMaterial;
 
   private constructor(init: MajikKeyInit) {
-    this._id = init.id;
-    this._store = init.store;
+    this.#id = init.id;
+    this.#store = init.store;
     const xPub = init.store.getPublicKey(KeyId.X25519);
-    this._publicKey = { raw: xPub };
-    this._publicKeyBase64 = arrayToBase64(xPub);
-    this._fingerprint = init.fingerprint;
-    this._salt = init.salt;
-    this._backup = init.backup;
-    this._label = init.label || "";
-    this._timestamp = init.timestamp || new Date();
-    this._kdfVersion = init.kdfVersion ?? KDF_VERSION.PBKDF2;
-    this._mnemonicLanguage = init.mnemonicLanguage || "en";
+    this.#publicKey = { raw: xPub };
+    this.#publicKeyBase64 = arrayToBase64(xPub);
+    this.#fingerprint = init.fingerprint;
+    this.#salt = init.salt;
+    this.#backup = init.backup;
+    this.#label = init.label || "";
+    this.#timestamp = init.timestamp ? new Date(init.timestamp.getTime()) : new Date();
+    this.#kdfVersion = init.kdfVersion ?? KDF_VERSION.PBKDF2;
+    this.#mnemonicLanguage = init.mnemonicLanguage || "en";
   }
 
   // ── Getters ─────────────────────────────────────────────────────────────────
 
   get id(): MajikKeyFingerprint {
-    return this._id;
+    return this.#id;
   }
   get fingerprint(): MajikKeyFingerprint {
-    return this._fingerprint;
+    return this.#fingerprint;
   }
   /** X25519 public key. Always available, even when locked. */
   get publicKey(): X25519RawKey {
-    return this._publicKey;
+    return { ...this.#publicKey, raw: this.#publicKey.raw.slice() };
   }
   get publicKeyBase64(): MajikKeyAddress {
-    return this._publicKeyBase64;
+    return this.#publicKeyBase64;
   }
   get label(): string {
-    return this._label;
+    return this.#label;
   }
   get mnemonicLanguage(): MnemonicLanguage {
-    return this._mnemonicLanguage;
+    return this.#mnemonicLanguage;
   }
   get backup(): string {
-    return this._backup;
+    return this.#backup;
   }
   get timestamp(): Date {
-    return this._timestamp;
+    return new Date(this.#timestamp.getTime());
   }
   get kdfVersion(): KDF_VERSION {
-    return this._kdfVersion;
+    return this.#kdfVersion;
   }
   get isArgon2id(): boolean {
-    return this._kdfVersion === KDF_VERSION.ARGON2ID;
+    return this.#kdfVersion === KDF_VERSION.ARGON2ID;
   }
   get isLocked(): boolean {
-    return !this._store.isUnlocked;
+    return !this.#store.isUnlocked;
   }
   get isUnlocked(): boolean {
-    return this._store.isUnlocked;
+    return this.#store.isUnlocked;
   }
 
   /** `true` if this account holds every key in CORE_KEYS. Legacy accounts may not — see `missingKeys()` / `addKeys()`. */
   get isCoreComplete(): boolean {
-    return this._store.hasAll(CORE_KEYS);
+    return this.#store.hasAll(CORE_KEYS);
   }
 
   /** `true` if this account is on Argon2id *and* has ML-KEM-768 keys. */
@@ -325,13 +328,13 @@ export class MajikKey {
 
   /** Is this key present on the account? Works while locked. Derived views (web3:sol) count when their source key exists. */
   hasKey(id: KeyId): boolean {
-    if (this._store.has(id)) return true;
+    if (this.#store.has(id)) return true;
     const def = getAlgorithm(id);
     return (
       !!def &&
       def.kind === "derived" &&
       !!def.derivedFrom &&
-      this._store.has(def.derivedFrom)
+      this.#store.has(def.derivedFrom)
     );
   }
 
@@ -377,9 +380,9 @@ export class MajikKey {
 
   /** Public key bytes for `id`. Works while locked (derived views need an unlocked account). */
   getPublicKey(id: KeyId): Uint8Array {
-    if (this._store.has(id)) return this._store.getPublicKey(id);
-    if (id === KeyId.SOL && this._store.has(KeyId.ED25519))
-      return this.getSolanaKeypairMaterial().publicKey;
+    if (this.#store.has(id)) return this.#store.getPublicKey(id);
+    if (id === KeyId.SOL && this.#store.has(KeyId.ED25519))
+      return this.getSolanaKeypairMaterial().publicKey.slice();
     throw new MajikKeyError(`No "${id}" key on this account`);
   }
 
@@ -392,7 +395,7 @@ export class MajikKey {
   getPrivateKey(id: KeyId): Uint8Array;
   getPrivateKey(id?: KeyId): X25519RawKey | Uint8Array {
     if (id === undefined) return { raw: this._requireSecret(KeyId.X25519) };
-    if (id === KeyId.SOL && this._store.has(KeyId.ED25519))
+    if (id === KeyId.SOL && this.#store.has(KeyId.ED25519))
       return this.getSolanaKeypairMaterial().secretKey;
     return this._requireSecret(id);
   }
@@ -414,7 +417,7 @@ export class MajikKey {
       throw new MajikKeyError("MajikKey is locked. Call unlock() first.");
     }
 
-    const slot = this._store.slot(id);
+    const slot = this.#store.slot(id);
 
     if (!slot) {
       throw new MajikKeyError(
@@ -423,7 +426,7 @@ export class MajikKey {
       );
     }
 
-    const secret = this._store.peekSecretKey(id);
+    const secret = this.#store.peekSecretKey(id);
 
     if (!secret) {
       if (id === KeyId.BTC) {
@@ -445,43 +448,43 @@ export class MajikKey {
 
   /** @deprecated Use `getPublicKey(KeyId.ML_KEM_768)`. */
   get mlKemPublicKey(): MLKEM768RawPublicKey {
-    return (this._store.has(KeyId.ML_KEM_768)
-      ? this._store.getPublicKey(KeyId.ML_KEM_768)
+    return (this.#store.has(KeyId.ML_KEM_768)
+      ? this.#store.getPublicKey(KeyId.ML_KEM_768)
       : undefined) as unknown as MLKEM768RawPublicKey;
   }
   /** @deprecated Use `getPrivateKey(KeyId.ML_KEM_768)`. */
   get mlKemSecretKey(): Uint8Array | undefined {
-    return this._store.peekSecretKey(KeyId.ML_KEM_768);
+    return this.#store.peekSecretKey(KeyId.ML_KEM_768);
   }
   /** @deprecated Use `hasKey(KeyId.ML_KEM_768)`. */
   get hasMlKem(): boolean {
-    return this._store.has(KeyId.ML_KEM_768);
+    return this.#store.has(KeyId.ML_KEM_768);
   }
   /** @deprecated Use `getPublicKey(KeyId.ED25519)`. */
   get edPublicKey(): ED25519RawPublicKey | undefined {
-    return this._store.has(KeyId.ED25519)
-      ? this._store.getPublicKey(KeyId.ED25519)
+    return this.#store.has(KeyId.ED25519)
+      ? this.#store.getPublicKey(KeyId.ED25519)
       : undefined;
   }
   /** @deprecated Use `getPublicKey(KeyId.ML_DSA_87)`. */
   get mlDsaPublicKey(): MLDSA87RawPublicKey | undefined {
-    return this._store.has(KeyId.ML_DSA_87)
-      ? this._store.getPublicKey(KeyId.ML_DSA_87)
+    return this.#store.has(KeyId.ML_DSA_87)
+      ? this.#store.getPublicKey(KeyId.ML_DSA_87)
       : undefined;
   }
   /** @deprecated Use `hasKeys([KeyId.ED25519, KeyId.ML_DSA_87])`. */
   get hasSigningKeys(): boolean {
-    return this._store.has(KeyId.ED25519) && this._store.has(KeyId.ML_DSA_87);
+    return this.#store.has(KeyId.ED25519) && this.#store.has(KeyId.ML_DSA_87);
   }
   /** @experimental @deprecated Use `getPublicKey(KeyId.BTC)`. */
   get btcPublicKey(): BitcoinRawPublicKey | undefined {
-    return this._store.has(KeyId.BTC)
-      ? this._store.getPublicKey(KeyId.BTC)
+    return this.#store.has(KeyId.BTC)
+      ? this.#store.getPublicKey(KeyId.BTC)
       : undefined;
   }
   /** @experimental @deprecated Use `hasKey(KeyId.BTC)`. */
   get hasBitcoin(): boolean {
-    return this._store.has(KeyId.BTC);
+    return this.#store.has(KeyId.BTC);
   }
 
   /** @deprecated Use `getPrivateKey(KeyId.ML_KEM_768)`. */
@@ -565,27 +568,35 @@ export class MajikKey {
       }
 
       const d = await MajikKey._deriveFromMnemonic(mnemonic, passphrase, ids);
-      const backup = await MajikKey._exportMnemonicBackup(
-        {
+      let transferred = false;
+      try {
+        const backup = await MajikKey._exportMnemonicBackup(
+          {
+            id: d.fingerprint,
+            fingerprint: d.fingerprint,
+            publicRaw: d.xPublic,
+            privateRaw: d.xSecret,
+          },
+          mnemonic,
+        );
+
+        const account = new MajikKey({
           id: d.fingerprint,
           fingerprint: d.fingerprint,
-          publicRaw: d.xPublic,
-          privateRaw: d.xSecret,
-        },
-        mnemonic,
-      );
-
-      return new MajikKey({
-        id: d.fingerprint,
-        fingerprint: d.fingerprint,
-        salt: d.salt,
-        backup,
-        label: label || "",
-        timestamp: new Date(),
-        kdfVersion: KDF_VERSION.ARGON2ID,
-        mnemonicLanguage,
-        store: d.store,
-      });
+          salt: d.salt,
+          backup,
+          label: label || "",
+          timestamp: new Date(),
+          kdfVersion: KDF_VERSION.ARGON2ID,
+          mnemonicLanguage,
+          store: d.store,
+        });
+        transferred = true;
+        return account;
+      } finally {
+        secureFill.call(d.xSecret, 0);
+        if (!transferred) d.store.lock();
+      }
     } catch (err) {
       if (err instanceof MajikKeyError) throw err;
       throw new MajikKeyError("Failed to create MajikKey", err);
@@ -646,12 +657,37 @@ export class MajikKey {
           );
       } else {
         const validated = MajikKeyValidator.validateJSON(parsed);
-        base = validated as any;
+        base = validated;
         store = KeyStore.fromLegacyJSON({
-          ...anyParsed,
           publicKey: validated.publicKey,
           encryptedPrivateKey: validated.encryptedPrivateKey,
+          mlKemPublicKey: validated.mlKemPublicKey,
+          encryptedMlKemSecretKey: validated.encryptedMlKemSecretKey,
+          edPublicKey: validated.edPublicKey,
+          encryptedEdSecretKey: validated.encryptedEdSecretKey,
+          mlDsaPublicKey: validated.mlDsaPublicKey,
+          encryptedMlDsaSecretKey: validated.encryptedMlDsaSecretKey,
+          btcPublicKey: validated.btcPublicKey,
+          encryptedBtcSecretKey: validated.encryptedBtcSecretKey,
         });
+      }
+
+      if (!Number.isFinite(Date.parse(base.timestamp))) {
+        throw new MajikKeyError("Invalid MajikKey JSON: timestamp must be a valid date");
+      }
+
+      const identitySlot = store.slot(KeyId.X25519);
+      if (!identitySlot?.encryptedSecretKey) {
+        throw new MajikKeyError(
+          "Invalid MajikKey JSON: classic:x25519 must include its encrypted private key",
+        );
+      }
+
+      const actualFingerprint = fingerprintFromPublicRaw(store.getPublicKey(KeyId.X25519));
+      if (actualFingerprint !== base.fingerprint) {
+        throw new MajikKeyError(
+          "Invalid MajikKey JSON: fingerprint does not match the classic:x25519 public key",
+        );
       }
 
       return new MajikKey({
@@ -661,8 +697,7 @@ export class MajikKey {
         backup: base.backup,
         label: base.label || "",
         timestamp: new Date(base.timestamp),
-        kdfVersion:
-          (base.kdfVersion as KDF_VERSION | undefined) ?? KDF_VERSION.PBKDF2,
+        kdfVersion: MajikKey._resolveKdfVersion(base.kdfVersion, KDF_VERSION.PBKDF2),
         mnemonicLanguage: base.mnemonicLanguage || "en",
         store,
       });
@@ -683,15 +718,35 @@ export class MajikKey {
     return MajikKey.fromJSON(artifact.toJSON());
   }
 
+  private static _resolveKdfVersion(
+    value: unknown,
+    defaultVersion: KDF_VERSION,
+  ): KDF_VERSION {
+    if (value === undefined) return defaultVersion;
+    if (value === KDF_VERSION.PBKDF2 || value === KDF_VERSION.ARGON2ID) {
+      return value;
+    }
+    throw new MajikKeyError(`Unsupported KDF version: ${String(value)}`);
+  }
+
   private static _validateRegistryJSON(j: any) {
     for (const f of ["id", "fingerprint", "salt", "backup", "timestamp"]) {
       if (typeof j[f] !== "string" || !j[f])
         throw new MajikKeyError(`Invalid MajikKey JSON: missing "${f}"`);
     }
-    if (j.keysVersion !== undefined && j.keysVersion > KEYS_VERSION)
-      throw new MajikKeyError(
-        `This MajikKey JSON uses keys schema v${j.keysVersion}; this library supports up to v${KEYS_VERSION}. Upgrade the library.`,
-      );
+    if (j.keysVersion !== undefined) {
+      if (!Number.isSafeInteger(j.keysVersion) || j.keysVersion < 1) {
+        throw new MajikKeyError("Invalid MajikKey JSON: keysVersion must be a positive safe integer");
+      }
+      if (j.keysVersion > KEYS_VERSION) {
+        throw new MajikKeyError(
+          `This MajikKey JSON uses keys schema v${j.keysVersion}; this library supports up to v${KEYS_VERSION}. Upgrade the library.`,
+        );
+      }
+      if (j.keysVersion !== KEYS_VERSION) {
+        throw new MajikKeyError(`Unsupported MajikKey keys schema version: ${j.keysVersion}`);
+      }
+    }
     return j as {
       id: string;
       fingerprint: string;
@@ -720,17 +775,22 @@ export class MajikKey {
       );
 
     const secretKeys: Record<string, string> = {};
-    for (const [id, secret] of this._store.exportSecrets())
-      secretKeys[id] = arrayToBase64(secret);
+    const exportedSecrets = this.#store.exportSecrets();
+    try {
+      for (const [id, secret] of exportedSecrets)
+        secretKeys[id] = arrayToBase64(secret);
+    } finally {
+      for (const secret of exportedSecrets.values()) secureFill.call(secret, 0);
+    }
 
-    const s = (id: KeyId) => this._store.getSecretKey(id);
+    const s = (id: KeyId) => this.#store.getSecretKey(id);
     return {
       ...this.toJSON(),
       privateKeyBase64: arrayToBase64(s(KeyId.X25519)),
       mlKemSecretKeyBase64: arrayToBase64(s(KeyId.ML_KEM_768)),
       edSecretKeyBase64: arrayToBase64(s(KeyId.ED25519)),
       mlDsaSecretKeyBase64: arrayToBase64(s(KeyId.ML_DSA_87)),
-      btcSecretKeyBase64: this._store.has(KeyId.BTC)
+      btcSecretKeyBase64: this.#store.has(KeyId.BTC)
         ? arrayToBase64(s(KeyId.BTC))
         : undefined,
       secretKeys,
@@ -743,56 +803,164 @@ export class MajikKey {
    * No KDF is involved — reconstruction is instant.
    */
   static fromDangerousJSON(json: MajikKeyDangerousJSON | string): MajikKey {
+    let importedStore: KeyStore | undefined;
     try {
-      const parsed: MajikKeyDangerousJSON =
-        typeof json === "string" ? JSON.parse(json) : json;
+      if (typeof json === "string" && json.length > 16 * 1024 * 1024) {
+        throw new MajikKeyError("MajikKey dangerous JSON exceeds the 16 MiB input limit");
+      }
+      const parsed = typeof json === "string" ? JSON.parse(json) : json;
+      const anyParsed = MajikKeyValidator.validateObjectBoundary(parsed);
 
-      if (
-        !parsed.id ||
-        !parsed.fingerprint ||
-        !parsed.publicKey ||
-        !parsed.privateKeyBase64 ||
-        !parsed.edPublicKey ||
-        !parsed.edSecretKeyBase64 ||
-        !parsed.mlDsaPublicKey ||
-        !parsed.mlDsaSecretKeyBase64 ||
-        !parsed.mlKemPublicKey ||
-        !parsed.mlKemSecretKeyBase64
-      )
+      for (const field of [
+        "id", "fingerprint", "publicKey", "privateKeyBase64",
+        "edPublicKey", "edSecretKeyBase64", "mlDsaPublicKey",
+        "mlDsaSecretKeyBase64", "mlKemPublicKey", "mlKemSecretKeyBase64",
+        "salt", "backup", "timestamp",
+      ]) {
+        const value = anyParsed[field];
+        if (
+          typeof value !== "string" ||
+          value.length === 0 ||
+          value.length > 64 * 1024
+        ) {
+          throw new MajikKeyError(
+            `Invalid MajikKeyDangerousJSON — missing required fields or invalid "${field}"`,
+          );
+        }
+      }
+
+      const hasRegistry = Array.isArray(anyParsed.keys);
+      if (hasRegistry) MajikKey._validateRegistryJSON(anyParsed);
+      const store = hasRegistry
+        ? KeyStore.fromEntries(anyParsed.keys as any)
+        : KeyStore.fromLegacyJSON({
+            publicKey: anyParsed.publicKey as string,
+            encryptedPrivateKey: anyParsed.encryptedPrivateKey as string | undefined,
+            mlKemPublicKey: anyParsed.mlKemPublicKey as string | undefined,
+            encryptedMlKemSecretKey: anyParsed.encryptedMlKemSecretKey as string | undefined,
+            edPublicKey: anyParsed.edPublicKey as string | undefined,
+            encryptedEdSecretKey: anyParsed.encryptedEdSecretKey as string | undefined,
+            mlDsaPublicKey: anyParsed.mlDsaPublicKey as string | undefined,
+            encryptedMlDsaSecretKey: anyParsed.encryptedMlDsaSecretKey as string | undefined,
+            btcPublicKey: anyParsed.btcPublicKey as string | undefined,
+            encryptedBtcSecretKey: anyParsed.encryptedBtcSecretKey as string | undefined,
+          });
+      importedStore = store;
+      if (!store.slot(KeyId.X25519)?.encryptedSecretKey) {
         throw new MajikKeyError(
-          "Invalid MajikKeyDangerousJSON — missing required fields",
+          "Invalid MajikKeyDangerousJSON: classic:x25519 must include its encrypted private key",
         );
+      }
+      const kdfVersion = MajikKey._resolveKdfVersion(
+        anyParsed.kdfVersion,
+        KDF_VERSION.ARGON2ID,
+      );
+      if (
+        anyParsed.publicKey !== arrayToBase64(store.getPublicKey(KeyId.X25519))
+      ) {
+        throw new MajikKeyError(
+          "Invalid MajikKeyDangerousJSON: publicKey does not match classic:x25519 registry key",
+        );
+      }
+      if (
+        fingerprintFromPublicRaw(store.getPublicKey(KeyId.X25519)) !==
+        anyParsed.fingerprint
+      ) {
+        throw new MajikKeyError(
+          "Invalid MajikKeyDangerousJSON: fingerprint does not match classic:x25519 public key",
+        );
+      }
 
-      const anyParsed = parsed as any;
-      const store = Array.isArray(anyParsed.keys)
-        ? KeyStore.fromEntries(anyParsed.keys)
-        : KeyStore.fromLegacyJSON(parsed as any);
+      if (!Number.isFinite(Date.parse(anyParsed.timestamp as string))) {
+        throw new MajikKeyError("Invalid MajikKeyDangerousJSON: timestamp must be a valid date");
+      }
 
       const secrets = new Map<string, Uint8Array>();
-      const put = (id: KeyId, b64?: string) => {
-        if (b64 && store.has(id)) secrets.set(id, base64ToUint8Array(b64));
+      const put = (id: KeyId, value: unknown) => {
+        if (value === undefined) return;
+        if (
+          typeof value !== "string" ||
+          value.length === 0 ||
+          value.length > 64 * 1024
+        ) {
+          throw new MajikKeyError(`Invalid dangerous secret material for "${id}"`);
+        }
+        if (!store.has(id)) {
+          throw new MajikKeyError(`Dangerous secret supplied for absent key "${id}"`);
+        }
+        const decoded = base64ToUint8Array(value);
+        if (arrayToBase64(decoded) !== value) {
+          secureFill.call(decoded, 0);
+          throw new MajikKeyError(`Non-canonical base64 secret material for "${id}"`);
+        }
+        const previous = secrets.get(id);
+        if (previous) {
+          if (!equalBytesConstantTime(previous, decoded)) {
+            secureFill.call(decoded, 0);
+            throw new MajikKeyError(`Conflicting dangerous secret fields for "${id}"`);
+          }
+          secureFill.call(decoded, 0);
+          return;
+        }
+        secrets.set(id, decoded);
       };
-      put(KeyId.X25519, parsed.privateKeyBase64);
-      put(KeyId.ML_KEM_768, parsed.mlKemSecretKeyBase64);
-      put(KeyId.ED25519, parsed.edSecretKeyBase64);
-      put(KeyId.ML_DSA_87, parsed.mlDsaSecretKeyBase64);
-      put(KeyId.BTC, parsed.btcSecretKeyBase64);
-      for (const [id, b64] of Object.entries(parsed.secretKeys ?? {}))
-        if (store.has(id)) secrets.set(id, base64ToUint8Array(b64));
-      store.attachSecrets(secrets);
+
+      try {
+        put(KeyId.X25519, anyParsed.privateKeyBase64);
+        put(KeyId.ML_KEM_768, anyParsed.mlKemSecretKeyBase64);
+        put(KeyId.ED25519, anyParsed.edSecretKeyBase64);
+        put(KeyId.ML_DSA_87, anyParsed.mlDsaSecretKeyBase64);
+        put(KeyId.BTC, anyParsed.btcSecretKeyBase64);
+
+        const secretKeys = anyParsed.secretKeys;
+        if (secretKeys !== undefined) {
+          if (
+            !secretKeys ||
+            typeof secretKeys !== "object" ||
+            Array.isArray(secretKeys) ||
+            (Object.getPrototypeOf(secretKeys) !== Object.prototype &&
+              Object.getPrototypeOf(secretKeys) !== null)
+          ) {
+            throw new MajikKeyError("Invalid dangerous secretKeys map");
+          }
+          const descriptors = Object.getOwnPropertyDescriptors(secretKeys);
+          const secretKeyNames = Reflect.ownKeys(descriptors);
+          if (secretKeyNames.length > 64) {
+            throw new MajikKeyError("Dangerous secretKeys map exceeds the 64-entry limit");
+          }
+          for (const key of secretKeyNames) {
+            if (typeof key !== "string") {
+              throw new MajikKeyError("Invalid dangerous secret key identifier");
+            }
+            const descriptor = descriptors[key];
+            if (!descriptor || !("value" in descriptor)) {
+              throw new MajikKeyError("Invalid dangerous secretKeys map properties");
+            }
+            if (key.length === 0 || key.length > 128) {
+              throw new MajikKeyError("Invalid dangerous secret key identifier");
+            }
+            put(key as KeyId, descriptor.value);
+          }
+        }
+
+        store.attachSecrets(secrets);
+      } finally {
+        for (const secret of secrets.values()) secureFill.call(secret, 0);
+      }
 
       return new MajikKey({
-        id: parsed.id,
-        fingerprint: parsed.fingerprint,
-        salt: parsed.salt,
-        backup: parsed.backup,
-        label: parsed.label || "",
-        timestamp: parsed.timestamp ? new Date(parsed.timestamp) : undefined,
-        kdfVersion: (parsed?.kdfVersion as KDF_VERSION) || KDF_VERSION.ARGON2ID,
-        mnemonicLanguage: parsed.mnemonicLanguage,
+        id: anyParsed.id as string,
+        fingerprint: anyParsed.fingerprint as string,
+        salt: anyParsed.salt as string,
+        backup: anyParsed.backup as string,
+        label: (anyParsed.label as string | undefined) || "",
+        timestamp: anyParsed.timestamp ? new Date(anyParsed.timestamp as string) : undefined,
+        kdfVersion,
+        mnemonicLanguage: anyParsed.mnemonicLanguage as MnemonicLanguage | undefined,
         store,
       });
     } catch (err) {
+      importedStore?.lock();
       if (err instanceof MajikKeyError) throw err;
       throw new MajikKeyError(
         "Failed to reconstruct MajikKey from dangerous JSON",
@@ -812,10 +980,10 @@ export class MajikKey {
     if (passphrase !== undefined)
       MajikKeyValidator.validatePassphrase(passphrase, "Passphrase");
     return {
-      id: this._backup,
+      id: this.#backup,
       seed: seedStringToArray(mnemonic.trim()),
       phrase: passphrase?.trim() || undefined,
-      language: this._mnemonicLanguage,
+      language: this.#mnemonicLanguage,
     };
   }
 
@@ -826,32 +994,114 @@ export class MajikKey {
     options: MajikKeyCreateOptions = {},
   ): Promise<MajikKey> {
     try {
-      const parsed =
+      if (typeof mnemonicJson === "string" && mnemonicJson.length > 256 * 1024) {
+        throw new MajikKeyError("MnemonicJSON exceeds the 256 KiB input limit");
+      }
+      const input: unknown =
         typeof mnemonicJson === "string"
           ? JSON.parse(mnemonicJson)
           : mnemonicJson;
 
-      if (
-        !parsed ||
-        !parsed.id ||
-        !Array.isArray(parsed.seed) ||
-        parsed.seed.length === 0
-      ) {
-        throw new MajikKeyError("Invalid MnemonicJSON");
+      let descriptors: PropertyDescriptorMap;
+      try {
+        if (
+          !input ||
+          typeof input !== "object" ||
+          Array.isArray(input) ||
+          (Object.getPrototypeOf(input) !== Object.prototype &&
+            Object.getPrototypeOf(input) !== null)
+        ) {
+          throw new MajikKeyError("MnemonicJSON must be a plain data object");
+        }
+        descriptors = Object.getOwnPropertyDescriptors(input);
+      } catch (error) {
+        if (error instanceof MajikKeyError) throw error;
+        throw new MajikKeyError("Unable to inspect MnemonicJSON safely", error);
       }
 
-      const mnemonic = seedArrayToString(parsed.seed);
+      const allowedFields = new Set(["id", "seed", "phrase", "language", "version"]);
+      for (const key of Reflect.ownKeys(descriptors)) {
+        if (
+          typeof key !== "string" ||
+          !allowedFields.has(key) ||
+          !("value" in descriptors[key as string]!)
+        ) {
+          throw new MajikKeyError("MnemonicJSON contains unsupported fields or accessors");
+        }
+      }
 
+      const id = descriptors.id?.value;
+      const seed = descriptors.seed?.value;
+      const phrase = descriptors.phrase?.value;
+      const language = descriptors.language?.value;
+      const version = descriptors.version?.value;
+
+      if (typeof id !== "string" || id.length === 0 || id.length > 128 * 1024) {
+        throw new MajikKeyError("Invalid MnemonicJSON: requires a bounded non-empty backup id");
+      }
+      if (
+        !Array.isArray(seed) ||
+        Object.getPrototypeOf(seed) !== Array.prototype ||
+        ![12, 15, 18, 21, 24].includes(seed.length)
+      ) {
+        throw new MajikKeyError("Invalid MnemonicJSON: seed must be a dense BIP-39 word array");
+      }
+
+      const seedDescriptors = Object.getOwnPropertyDescriptors(seed);
+      for (const key of Reflect.ownKeys(seedDescriptors)) {
+        if (key === "length") continue;
+        if (
+          typeof key !== "string" ||
+          !/^(0|[1-9][0-9]*)$/.test(key) ||
+          Number(key) >= seed.length ||
+          !("value" in seedDescriptors[key]!)
+        ) {
+          throw new MajikKeyError("MnemonicJSON seed must contain only dense word values");
+        }
+      }
+
+      const words: string[] = [];
+      for (let index = 0; index < seed.length; index++) {
+        const descriptor = seedDescriptors[String(index)];
+        if (
+          !descriptor ||
+          !("value" in descriptor) ||
+          typeof descriptor.value !== "string" ||
+          descriptor.value.length === 0 ||
+          descriptor.value.length > 32
+        ) {
+          throw new MajikKeyError("MnemonicJSON seed must be a dense BIP-39 word array of data values");
+        }
+        words.push(descriptor.value);
+      }
+
+      if (phrase !== undefined &&
+        (typeof phrase !== "string" || phrase.length > 1024)) {
+        throw new MajikKeyError("MnemonicJSON phrase exceeds its supported size");
+      }
+      if (language !== undefined &&
+        (typeof language !== "string" || language.length > 32)) {
+        throw new MajikKeyError("MnemonicJSON language is invalid");
+      }
+      if (version !== undefined) {
+        if (!Number.isSafeInteger(version) || version < 1) {
+          throw new MajikKeyError("MnemonicJSON version must be a positive safe integer");
+        }
+        if (version > BACKUP_FORMAT_VERSION) {
+          throw new MajikKeyError(
+            `Unsupported MnemonicJSON version ${version}; upgrade the library`,
+          );
+        }
+      }
+
+      const mnemonic = seedArrayToString(words);
       MajikKeyValidator.validateMnemonic(mnemonic);
 
-      // Explicit caller option wins.
-      // Otherwise preserve the language embedded
-      // in the MnemonicJSON.
+      // Explicit caller option wins. Otherwise preserve the embedded language.
       const mnemonicLanguage =
-        options.mnemonicLanguage ?? parsed.language ?? "en";
+        options.mnemonicLanguage ?? (language as MnemonicLanguage | undefined) ?? "en";
 
       const wordlist = await MajikKey._getWordlist(mnemonicLanguage);
-
       if (!validateMnemonic(mnemonic, wordlist)) {
         throw new MajikKeyError("Invalid BIP39 mnemonic phrase");
       }
@@ -873,7 +1123,7 @@ export class MajikKey {
 
   updateLabel(newLabel: string): this {
     MajikKeyValidator.validateLabel(newLabel);
-    this._label = newLabel || "";
+    this.#label = newLabel || "";
     return this;
   }
 
@@ -903,7 +1153,7 @@ export class MajikKey {
    */
   async migrate(passphrase: string): Promise<this> {
     MajikKeyValidator.validatePassphrase(passphrase);
-    if (this._kdfVersion === KDF_VERSION.ARGON2ID) return this;
+    if (this.#kdfVersion === KDF_VERSION.ARGON2ID) return this;
     try {
       await this._reencryptAll(passphrase, passphrase);
       return this;
@@ -937,7 +1187,6 @@ export class MajikKey {
     let identityDerived: ReturnType<typeof deriveKeys> | undefined;
     let derived: ReturnType<typeof deriveKeys> | undefined;
     let verifiedSecret: Uint8Array | undefined;
-    let committed = false;
 
     try {
       MajikKeyValidator.validateMnemonic(mnemonic);
@@ -951,20 +1200,20 @@ export class MajikKey {
       // Resolve the entire request before deriving or mutating anything.
       const resolved = resolveRequestedKeys(ids);
       const toAdd = [...new Set(ids)].filter(
-        (id) => resolved.includes(id) && !this._store.has(id),
+        (id) => resolved.includes(id) && !this.#store.has(id),
       );
       if (toAdd.length === 0) return [];
 
-      const wordlist = await MajikKey._getWordlist(this._mnemonicLanguage);
+      const wordlist = await MajikKey._getWordlist(this.#mnemonicLanguage);
       if (!validateMnemonic(mnemonic, wordlist)) {
         throw new MajikKeyError("Invalid BIP39 mnemonic phrase");
       }
 
-      salt = new Uint8Array(base64ToArrayBuffer(this._salt));
+      salt = new Uint8Array(base64ToArrayBuffer(this.#salt));
       aesKey = await MajikKey._deriveVaultKey(passphrase, salt);
       seed64 = await mnemonicToSeed(mnemonic);
 
-      const x25519Slot = this._store.slot(KeyId.X25519);
+      const x25519Slot = this.#store.slot(KeyId.X25519);
       if (!x25519Slot?.encryptedSecretKey) {
         throw new MajikKeyError("Account has no encrypted X25519 key");
       }
@@ -983,7 +1232,7 @@ export class MajikKey {
         !equalBytesConstantTime(identity.publicKey, x25519Slot.publicKey) ||
         !verifiedSecret ||
         !equalBytesConstantTime(identity.secretKey, verifiedSecret) ||
-        fingerprintFromPublicRaw(identity.publicKey) !== this._fingerprint
+        fingerprintFromPublicRaw(identity.publicKey) !== this.#fingerprint
       ) {
         throw new MajikKeyError(
           "That mnemonic does not belong to this account",
@@ -1006,8 +1255,7 @@ export class MajikKey {
         slots.push(slot);
       }
 
-      this._store.addMany(slots);
-      committed = true;
+      this.#store.addMany(slots);
       return toAdd;
     } catch (err) {
       if (err instanceof MajikKeyError) throw err;
@@ -1020,12 +1268,10 @@ export class MajikKey {
       for (const pair of identityDerived?.values() ?? []) {
         secureFill.call(pair.secretKey, 0);
       }
-      // On success an unlocked store owns these buffers. Locked stores only
-      // keep ciphertext; failed operations always wipe staged plaintext keys.
-      if (!committed || !this.isUnlocked) {
-        for (const pair of derived?.values() ?? []) {
-          secureFill.call(pair.secretKey, 0);
-        }
+      // addMany() now takes defensive copies, so staging buffers never
+      // transfer ownership to the store and are always wiped here.
+      for (const pair of derived?.values() ?? []) {
+        secureFill.call(pair.secretKey, 0);
       }
     }
   }
@@ -1089,7 +1335,7 @@ export class MajikKey {
           `"${id}" is not an enabled keypair namespace in this version.`,
         );
       }
-      if (this._store.has(id)) {
+      if (this.#store.has(id)) {
         throw new MajikKeyError(`"${id}" already exists on this account`);
       }
       if (!this.isArgon2id) {
@@ -1101,7 +1347,7 @@ export class MajikKey {
       MajikKeyValidator.validateMnemonic(mnemonic);
       MajikKeyValidator.validatePassphrase(passphrase);
 
-      const wordlist = await MajikKey._getWordlist(this._mnemonicLanguage);
+      const wordlist = await MajikKey._getWordlist(this.#mnemonicLanguage);
       if (!validateMnemonic(mnemonic, wordlist)) {
         throw new MajikKeyError("Invalid BIP39 mnemonic phrase");
       }
@@ -1115,12 +1361,12 @@ export class MajikKey {
       // re-deriving the identity key anchored in the account fingerprint.
       identityDerived = deriveKeys(seed64, [KeyId.X25519]);
       const identity = identityDerived.get(KeyId.X25519);
-      const x25519Slot = this._store.slot(KeyId.X25519);
+      const x25519Slot = this.#store.slot(KeyId.X25519);
       if (
         !identity ||
         !x25519Slot ||
         !equalBytesConstantTime(identity.publicKey, x25519Slot.publicKey) ||
-        fingerprintFromPublicRaw(identity.publicKey) !== this._fingerprint
+        fingerprintFromPublicRaw(identity.publicKey) !== this.#fingerprint
       ) {
         throw new MajikKeyError(
           "That recovery phrase does not belong to this account",
@@ -1141,7 +1387,7 @@ export class MajikKey {
         );
       }
 
-      salt = new Uint8Array(base64ToArrayBuffer(this._salt));
+      salt = new Uint8Array(base64ToArrayBuffer(this.#salt));
       aesKey = await MajikKey._deriveVaultKey(
         passphrase,
         salt,
@@ -1179,14 +1425,15 @@ export class MajikKey {
 
       // Match the store's current state: locked stores receive only ciphertext.
       if (this.isUnlocked) pendingSlot.secretKey = privateKey.slice();
-      this._store.add(pendingSlot);
+      this.#store.add(pendingSlot);
       registered = true;
       return id;
     } catch (err) {
       if (err instanceof MajikKeyError) throw err;
       throw new MajikKeyError("Failed to add standalone keypair", err);
     } finally {
-      if (!registered && pendingSlot?.secretKey) {
+      // add() makes a detached copy even on success.
+      if (pendingSlot?.secretKey) {
         secureFill.call(pendingSlot.secretKey, 0);
       }
       if (verifiedSecret) secureFill.call(verifiedSecret, 0);
@@ -1214,11 +1461,11 @@ export class MajikKey {
   // ── LOCK / UNLOCK ────────────────────────────────────────────────────────────
 
   lock(): this {
-    this._store.lock();
-    if (this._solanaKeypairMaterial) {
-      secureFill.call(this._solanaKeypairMaterial.secretKey, 0);
+    this.#store.lock();
+    if (this.#solanaKeypairMaterial) {
+      secureFill.call(this.#solanaKeypairMaterial.secretKey, 0);
     }
-    this._solanaKeypairMaterial = undefined;
+    this.#solanaKeypairMaterial = undefined;
     return this;
   }
 
@@ -1229,27 +1476,29 @@ export class MajikKey {
         throw new MajikKeyError("MajikKey is already unlocked");
       MajikKeyValidator.validatePassphrase(passphrase);
 
-      const salt = new Uint8Array(base64ToArrayBuffer(this._salt));
-      const primaryKey = await MajikKey._deriveVaultKey(
-        passphrase,
-        salt,
-        this._kdfVersion,
-      );
-      let argonKey: Uint8Array | undefined =
-        this._kdfVersion === KDF_VERSION.ARGON2ID ? primaryKey : undefined;
+      const salt = new Uint8Array(base64ToArrayBuffer(this.#salt));
+      let primaryKey: Uint8Array | undefined;
+      let argonKey: Uint8Array | undefined;
       try {
+        primaryKey = await MajikKey._deriveVaultKey(
+          passphrase,
+          salt,
+          this.#kdfVersion,
+        );
+        argonKey =
+          this.#kdfVersion === KDF_VERSION.ARGON2ID ? primaryKey : undefined;
         if (!argonKey && this._hasNonX25519Blobs())
           argonKey = await MajikKey._deriveVaultKey(
             passphrase,
             salt,
             KDF_VERSION.ARGON2ID,
           );
-        this._store.unlock((slot) =>
-          slot.id === KeyId.X25519 ? primaryKey : argonKey!,
+        this.#store.unlock((slot) =>
+          slot.id === KeyId.X25519 ? primaryKey! : argonKey!,
         );
         return this;
       } finally {
-        secureFill.call(primaryKey, 0);
+        if (primaryKey) secureFill.call(primaryKey, 0);
         if (argonKey && argonKey !== primaryKey) secureFill.call(argonKey, 0);
         secureFill.call(salt, 0);
       }
@@ -1264,21 +1513,38 @@ export class MajikKey {
 
   async verify(passphrase: string): Promise<boolean> {
     try {
-      const salt = new Uint8Array(base64ToArrayBuffer(this._salt));
-      const key = await MajikKey._deriveVaultKey(
-        passphrase,
-        salt,
-        this._kdfVersion,
-      );
+      const salt = new Uint8Array(base64ToArrayBuffer(this.#salt));
+      let key: Uint8Array | undefined;
+      let plaintext: Uint8Array | undefined;
+      let publicKey: Uint8Array | undefined;
+      let validated: ReturnType<typeof validateKeypairInput> | undefined;
       try {
-        KeyStore.open(
+        key = await MajikKey._deriveVaultKey(
+          passphrase,
+          salt,
+          this.#kdfVersion,
+        );
+        plaintext = KeyStore.open(
           key,
-          this._store.slot(KeyId.X25519)!.encryptedSecretKey!,
+          this.#store.slot(KeyId.X25519)!.encryptedSecretKey!,
           "private key",
         );
+        publicKey = this.#store.getPublicKey(KeyId.X25519);
+        validated = validateKeypairInput({
+          id: KeyId.X25519,
+          public: publicKey,
+          private: plaintext,
+        });
         return true;
       } finally {
-        secureFill.call(key, 0);
+        if (validated) {
+          secureFill.call(validated.publicKey, 0);
+          secureFill.call(validated.privateKey, 0);
+        }
+        if (publicKey) secureFill.call(publicKey, 0);
+        if (plaintext) secureFill.call(plaintext, 0);
+        if (key) secureFill.call(key, 0);
+        secureFill.call(salt, 0);
       }
     } catch {
       return false;
@@ -1317,11 +1583,11 @@ export class MajikKey {
   }
 
   private _hasNonX25519Blobs(): boolean {
-    return this._store
+    return this.#store
       .ids()
       .some(
         (id) =>
-          id !== KeyId.X25519 && !!this._store.slot(id)?.encryptedSecretKey,
+          id !== KeyId.X25519 && !!this.#store.slot(id)?.encryptedSecretKey,
       );
   }
 
@@ -1334,19 +1600,20 @@ export class MajikKey {
     currentPassphrase: string,
     newPassphrase: string,
   ): Promise<void> {
-    const oldSalt = new Uint8Array(base64ToArrayBuffer(this._salt));
+    const oldSalt = new Uint8Array(base64ToArrayBuffer(this.#salt));
     const newSalt = generateRandomBytes(SALT_SIZE);
     let oldPrimary: Uint8Array | undefined;
     let oldArgon: Uint8Array | undefined;
     let newKey: Uint8Array | undefined;
+    let resealedBlobs: Map<KeyId, Uint8Array> | undefined;
     try {
       oldPrimary = await MajikKey._deriveVaultKey(
         currentPassphrase,
         oldSalt,
-        this._kdfVersion,
+        this.#kdfVersion,
       );
       oldArgon =
-        this._kdfVersion === KDF_VERSION.ARGON2ID ? oldPrimary : undefined;
+        this.#kdfVersion === KDF_VERSION.ARGON2ID ? oldPrimary : undefined;
       if (!oldArgon && this._hasNonX25519Blobs())
         oldArgon = await MajikKey._deriveVaultKey(
           currentPassphrase,
@@ -1359,18 +1626,22 @@ export class MajikKey {
         newSalt,
         KDF_VERSION.ARGON2ID,
       );
-      const blobs = this._store.prepareReseal(
+      resealedBlobs = this.#store.prepareReseal(
         (slot) => (slot.id === KeyId.X25519 ? oldPrimary! : oldArgon!),
         newKey,
       );
-      this._store.commitReseal(blobs);
-      this._salt = arrayToBase64(newSalt);
-      this._kdfVersion = KDF_VERSION.ARGON2ID;
+      this.#store.commitReseal(resealedBlobs);
+      this.#salt = arrayToBase64(newSalt);
+      this.#kdfVersion = KDF_VERSION.ARGON2ID;
     } finally {
       if (oldPrimary) secureFill.call(oldPrimary, 0);
       if (oldArgon && oldArgon !== oldPrimary) secureFill.call(oldArgon, 0);
       if (newKey) secureFill.call(newKey, 0);
+      if (resealedBlobs) {
+        for (const blob of resealedBlobs.values()) secureFill.call(blob, 0);
+      }
       secureFill.call(oldSalt, 0);
+      secureFill.call(newSalt, 0);
     }
   }
 
@@ -1385,18 +1656,18 @@ export class MajikKey {
   toJSON(options?: MajikKeyToJSONOptions | string): MajikKeyJSON {
     const legacy = !(typeof options === "object" && options?.legacy === false);
     return {
-      id: this._id,
-      label: this._label,
-      publicKey: this._publicKeyBase64,
-      fingerprint: this._fingerprint,
-      salt: this._salt,
-      backup: this._backup,
-      timestamp: this._timestamp.toISOString(),
-      kdfVersion: this._kdfVersion,
-      mnemonicLanguage: this._mnemonicLanguage,
+      id: this.#id,
+      label: this.#label,
+      publicKey: this.#publicKeyBase64,
+      fingerprint: this.#fingerprint,
+      salt: this.#salt,
+      backup: this.#backup,
+      timestamp: this.#timestamp.toISOString(),
+      kdfVersion: this.#kdfVersion,
+      mnemonicLanguage: this.#mnemonicLanguage,
       keysVersion: KEYS_VERSION,
-      keys: this._store.toEntries(),
-      ...(legacy ? this._store.toLegacyJSON() : {}),
+      keys: this.#store.toEntries(),
+      ...(legacy ? this.#store.toLegacyJSON() : {}),
     } as MajikKeyJSON;
   }
 
@@ -1473,10 +1744,10 @@ export class MajikKey {
       | undefined;
 
     return new ContactClass({
-      id: this._id,
-      publicKey: this._publicKey,
-      fingerprint: this._fingerprint,
-      meta: { label: this._label, ...initialMeta },
+      id: this.#id,
+      publicKey: { ...this.#publicKey, raw: this.#publicKey.raw.slice() },
+      fingerprint: this.#fingerprint,
+      meta: { label: this.#label, ...initialMeta },
       mlKey: arrayToBase64(this.mlKemPublicKey),
       edPublicKeyBase64: this.edPublicKey
         ? arrayToBase64(this.edPublicKey)
@@ -1492,23 +1763,23 @@ export class MajikKey {
       throw new MajikKeyError(
         "Cannot convert locked MajikKey to KeyIdentity. Unlock first.",
       );
-    const blob = this._store.slot(KeyId.X25519)!.encryptedSecretKey!;
+    const blob = this.#store.slot(KeyId.X25519)!.encryptedSecretKey!;
     return {
-      id: this._id,
-      publicKey: this._publicKey,
-      fingerprint: this._fingerprint,
+      id: this.#id,
+      publicKey: { ...this.#publicKey, raw: this.#publicKey.raw.slice() },
+      fingerprint: this.#fingerprint,
       privateKey: { raw: this._requireSecret(KeyId.X25519) },
       encryptedPrivateKey: blob.slice().buffer as ArrayBuffer,
-      salt: this._salt,
-      kdfVersion: this._kdfVersion,
+      salt: this.#salt,
+      kdfVersion: this.#kdfVersion,
       mlKemPublicKey: this.mlKemPublicKey,
       mlKemSecretKey: this.mlKemSecretKey,
       edPublicKey: this.edPublicKey,
-      edSecretKey: this._store.peekSecretKey(KeyId.ED25519),
+      edSecretKey: this.#store.peekSecretKey(KeyId.ED25519),
       mlDsaPublicKey: this.mlDsaPublicKey,
-      mlDsaSecretKey: this._store.peekSecretKey(KeyId.ML_DSA_87),
+      mlDsaSecretKey: this.#store.peekSecretKey(KeyId.ML_DSA_87),
       btcPublicKey: this.btcPublicKey,
-      btcSecretKey: this._store.peekSecretKey(KeyId.BTC),
+      btcSecretKey: this.#store.peekSecretKey(KeyId.BTC),
     };
   }
 
@@ -1518,13 +1789,13 @@ export class MajikKey {
         "Cannot convert locked MajikKey to SerializedIdentity. Unlock first.",
       );
     return {
-      id: this._id,
-      publicKey: this._publicKeyBase64,
-      fingerprint: this._fingerprint,
+      id: this.#id,
+      publicKey: this.#publicKeyBase64,
+      fingerprint: this.#fingerprint,
       encryptedPrivateKey: arrayToBase64(
-        this._store.slot(KeyId.X25519)!.encryptedSecretKey!,
+        this.#store.slot(KeyId.X25519)!.encryptedSecretKey!,
       ),
-      salt: this._salt,
+      salt: this.#salt,
     };
   }
 
@@ -1550,9 +1821,9 @@ export class MajikKey {
     MajikKeyValidator.validateMnemonic(mnemonic);
     return MajikKey._exportMnemonicBackup(
       {
-        id: this._id,
-        fingerprint: this._fingerprint,
-        publicRaw: this._publicKey.raw,
+        id: this.#id,
+        fingerprint: this.#fingerprint,
+        publicRaw: this.#publicKey.raw,
         privateRaw: this._requireSecret(KeyId.X25519),
       },
       mnemonic,
@@ -1571,8 +1842,8 @@ export class MajikKey {
     options: MajikKeyCreateOptions = {},
   ): Promise<MajikKey> {
     try {
-      if (!backup || typeof backup !== "string")
-        throw new MajikKeyError("Backup must be a non-empty string");
+      if (!backup || typeof backup !== "string" || backup.length > 128 * 1024)
+        throw new MajikKeyError("Backup must be a non-empty string within the 128 KiB input limit");
       MajikKeyValidator.validateMnemonic(mnemonic);
       MajikKeyValidator.validatePassphrase(passphrase);
       MajikKeyValidator.validateLabel(label);
@@ -1598,17 +1869,82 @@ export class MajikKey {
       };
 
       if (
-        !parsed.iv ||
-        !parsed.ciphertext ||
-        !parsed.publicKey ||
-        !parsed.fingerprint
+        !parsed ||
+        typeof parsed !== "object" ||
+        Array.isArray(parsed) ||
+        typeof parsed.iv !== "string" ||
+        typeof parsed.ciphertext !== "string" ||
+        typeof parsed.publicKey !== "string" ||
+        typeof parsed.fingerprint !== "string" ||
+        (parsed.id !== undefined &&
+          (typeof parsed.id !== "string" || parsed.id.length > 256))
       ) {
         throw new MajikKeyError("Invalid backup format");
       }
 
-      const backupKdfVersion: KDF_VERSION =
-        (parsed.backupKdfVersion as KDF_VERSION | undefined) ??
-        KDF_VERSION.PBKDF2;
+      let backupIv: Uint8Array | undefined;
+      let backupCiphertext: Uint8Array | undefined;
+      let backupPublicKey: Uint8Array | undefined;
+      try {
+        const decodeCanonical = (
+          encoded: string,
+          label: string,
+          maximumBytes: number,
+        ): Uint8Array => {
+          if (
+            encoded.length === 0 ||
+            encoded.length > Math.ceil(maximumBytes / 3) * 4 + 4
+          ) {
+            throw new MajikKeyError(`Invalid or oversized backup ${label}`);
+          }
+          const decoded = base64ToUint8Array(encoded);
+          if (
+            decoded.length === 0 ||
+            decoded.length > maximumBytes ||
+            arrayToBase64(decoded) !== encoded
+          ) {
+            secureFill.call(decoded, 0);
+            throw new MajikKeyError(`Non-canonical or oversized backup ${label}`);
+          }
+          return decoded;
+        };
+
+        backupIv = decodeCanonical(parsed.iv, "IV", IV_LENGTH);
+        backupCiphertext = decodeCanonical(parsed.ciphertext, "ciphertext", 1024);
+        backupPublicKey = decodeCanonical(parsed.publicKey, "public key", 32);
+
+        if (backupIv.length !== IV_LENGTH || backupPublicKey.length !== 32) {
+          throw new MajikKeyError("Invalid backup key or IV length");
+        }
+        if (backupCiphertext.length !== 32 + 16) {
+          throw new MajikKeyError("Invalid X25519 backup ciphertext length");
+        }
+        if (
+          fingerprintFromPublicRaw(backupPublicKey) !== parsed.fingerprint
+        ) {
+          throw new MajikKeyError(
+            "Backup identity metadata does not match its X25519 public key",
+          );
+        }
+      } finally {
+        if (backupIv) secureFill.call(backupIv, 0);
+        if (backupCiphertext) secureFill.call(backupCiphertext, 0);
+        if (backupPublicKey) secureFill.call(backupPublicKey, 0);
+      }
+
+      const backupKdfVersion = MajikKey._resolveKdfVersion(
+        parsed.backupKdfVersion,
+        KDF_VERSION.PBKDF2,
+      );
+      if (parsed.backupSaltVersion !== undefined) {
+        try {
+          backupSaltFor(parsed.backupSaltVersion);
+        } catch {
+          throw new MajikKeyError(
+            `Unsupported mnemonic backup salt version: ${String(parsed.backupSaltVersion)}`,
+          );
+        }
+      }
 
       // Verify mnemonic is correct before doing expensive re-derivation
       await MajikKey._verifyBackupDecryption(
@@ -1617,21 +1953,39 @@ export class MajikKey {
         mnemonic,
         backupKdfVersion,
         parsed.backupSaltVersion,
+        parsed.publicKey,
+        parsed.fingerprint,
       );
 
       const d = await MajikKey._deriveFromMnemonic(mnemonic, passphrase, ids);
+      let transferred = false;
+      try {
+        if (
+          parsed.fingerprint !== d.fingerprint ||
+          parsed.publicKey !== arrayToBase64(d.xPublic)
+        ) {
+          throw new MajikKeyError(
+            "Mnemonic backup identity does not match the supplied recovery phrase",
+          );
+        }
 
-      return new MajikKey({
-        id: parsed.id || d.fingerprint,
-        fingerprint: d.fingerprint,
-        salt: d.salt,
-        backup,
-        label: label || "",
-        timestamp: new Date(),
-        kdfVersion: KDF_VERSION.ARGON2ID,
-        mnemonicLanguage, // fix: previously dropped, silently resetting to "en"
-        store: d.store,
-      });
+        const account = new MajikKey({
+          id: parsed.id || d.fingerprint,
+          fingerprint: d.fingerprint,
+          salt: d.salt,
+          backup,
+          label: label || "",
+          timestamp: new Date(),
+          kdfVersion: KDF_VERSION.ARGON2ID,
+          mnemonicLanguage, // fix: previously dropped, silently resetting to "en"
+          store: d.store,
+        });
+        transferred = true;
+        return account;
+      } finally {
+        secureFill.call(d.xSecret, 0);
+        if (!transferred) d.store.lock();
+      }
     } catch (err) {
       if (err instanceof MajikKeyError) throw err;
       throw new MajikKeyError("Failed to import from mnemonic backup", err);
@@ -1676,27 +2030,36 @@ export class MajikKey {
     ids: readonly KeyId[],
   ) {
     const seed64 = await mnemonicToSeed(mnemonic);
-    let derived;
-    try {
-      derived = deriveKeys(seed64, ids);
-    } finally {
-      secureFill.call(seed64, 0);
-    }
+    let salt: Uint8Array | undefined;
+    let derived: ReturnType<typeof deriveKeys> | undefined;
+    let aesKey: Uint8Array | undefined;
+    let store: KeyStore | undefined;
+    let transferred = false;
 
-    const salt = generateRandomBytes(SALT_SIZE);
-    const aesKey = await MajikKey._deriveVaultKey(passphrase, salt);
     try {
-      const store = KeyStore.fromDerived(derived, aesKey);
+      salt = generateRandomBytes(SALT_SIZE);
+      derived = deriveKeys(seed64, ids);
+      aesKey = await MajikKey._deriveVaultKey(passphrase, salt);
+
+      store = KeyStore.fromDerived(derived, aesKey);
       const x = derived.get(KeyId.X25519)!;
-      return {
+      const result = {
         store,
         salt: arrayToBase64(salt),
         fingerprint: fingerprintFromPublicRaw(x.publicKey),
-        xPublic: x.publicKey,
-        xSecret: x.secretKey,
+        xPublic: new Uint8Array(x.publicKey),
+        xSecret: new Uint8Array(x.secretKey),
       };
+      transferred = true;
+      return result;
     } finally {
-      secureFill.call(aesKey, 0);
+      secureFill.call(seed64, 0);
+      if (salt) secureFill.call(salt, 0);
+      if (aesKey) secureFill.call(aesKey, 0);
+      if (!transferred) store?.lock();
+      for (const pair of derived?.values() ?? []) {
+        secureFill.call(pair.secretKey, 0);
+      }
     }
   }
 
@@ -1706,9 +2069,14 @@ export class MajikKey {
     salt: Uint8Array,
     kdfVersion: KDF_VERSION = KDF_VERSION.ARGON2ID,
   ): Promise<Uint8Array> {
-    return kdfVersion === KDF_VERSION.ARGON2ID
-      ? deriveKeyFromPassphraseArgon2(passphrase, salt)
-      : deriveKeyFromPassphrase(passphrase, salt);
+    switch (kdfVersion) {
+      case KDF_VERSION.PBKDF2:
+        return deriveKeyFromPassphrase(passphrase, salt);
+      case KDF_VERSION.ARGON2ID:
+        return deriveKeyFromPassphraseArgon2(passphrase, salt);
+      default:
+        throw new MajikKeyError(`Unsupported KDF version: ${String(kdfVersion)}`);
+    }
   }
 
   // ── PRIVATE: Backup ──────────────────────────────────────────────────────────
@@ -1718,38 +2086,87 @@ export class MajikKey {
     ciphertextBase64: string,
     mnemonic: string,
     backupKdfVersion: KDF_VERSION,
-    backupSaltVersion?: number,
+    backupSaltVersion: number | undefined,
+    publicKeyBase64: string,
+    expectedFingerprint: string,
   ): Promise<void> {
-    const iv = new Uint8Array(base64ToArrayBuffer(ivBase64));
-    const ciphertext = base64ToArrayBuffer(ciphertextBase64);
-    const mnemonicSalt = new TextEncoder().encode(
-      backupSaltFor(backupSaltVersion),
-    );
+    let iv: Uint8Array | undefined;
+    let ciphertext: Uint8Array | undefined;
+    let mnemonicSalt: Uint8Array | undefined;
+    let keyBytes: Uint8Array | undefined;
+    let plain: Uint8Array | null | undefined;
 
-    if (backupKdfVersion === KDF_VERSION.ARGON2ID) {
-      const keyBytes = await deriveKeyFromMnemonicArgon2(
-        mnemonic,
-        mnemonicSalt,
-      );
-      const plain = aesGcmDecrypt(keyBytes, iv, new Uint8Array(ciphertext));
-      if (!plain)
+    const validateBackupPlaintext = (plaintext: Uint8Array): void => {
+      const publicKey = base64ToUint8Array(publicKeyBase64);
+      let validated: ReturnType<typeof validateKeypairInput> | undefined;
+      try {
+        if (
+          publicKey.length !== 32 ||
+          arrayToBase64(publicKey) !== publicKeyBase64 ||
+          fingerprintFromPublicRaw(publicKey) !== expectedFingerprint
+        ) {
+          throw new MajikKeyError("Backup identity metadata does not match its X25519 public key");
+        }
+        validated = validateKeypairInput({
+          id: KeyId.X25519,
+          public: publicKey,
+          private: plaintext,
+        });
+      } catch (error) {
         throw new MajikKeyError(
-          "Failed to decrypt backup — invalid mnemonic or corrupted data",
+          "Decrypted mnemonic backup secret does not match its X25519 public key",
+          error,
         );
-    } else {
+      } finally {
+        secureFill.call(publicKey, 0);
+        if (validated) {
+          secureFill.call(validated.publicKey, 0);
+          secureFill.call(validated.privateKey, 0);
+        }
+      }
+    };
+
+    try {
+      iv = new Uint8Array(base64ToArrayBuffer(ivBase64));
+      ciphertext = new Uint8Array(base64ToArrayBuffer(ciphertextBase64));
+      mnemonicSalt = new TextEncoder().encode(backupSaltFor(backupSaltVersion));
+
+      if (backupKdfVersion === KDF_VERSION.ARGON2ID) {
+        keyBytes = await deriveKeyFromMnemonicArgon2(mnemonic, mnemonicSalt);
+        plain = aesGcmDecrypt(keyBytes, iv, ciphertext);
+        if (!plain) {
+          throw new MajikKeyError(
+            "Failed to decrypt backup — invalid mnemonic or corrupted data",
+          );
+        }
+        validateBackupPlaintext(plain);
+        return;
+      }
+
+      if (backupKdfVersion !== KDF_VERSION.PBKDF2) {
+        throw new MajikKeyError(`Unsupported backup KDF version: ${String(backupKdfVersion)}`);
+      }
+
       // PBKDF2 backups predate salt versioning: always the legacy salt.
       const legacyKey = await MajikKey._deriveLegacyMnemonicKey(mnemonic);
       try {
-        await crypto.subtle.decrypt(
-          { name: "AES-GCM", iv },
+        plain = new Uint8Array(await crypto.subtle.decrypt(
+          { name: "AES-GCM", iv: iv.buffer as ArrayBuffer },
           legacyKey,
-          ciphertext,
-        );
+          ciphertext.buffer as ArrayBuffer,
+        ));
+        validateBackupPlaintext(plain);
       } catch {
         throw new MajikKeyError(
           "Failed to decrypt backup — invalid mnemonic or corrupted data",
         );
       }
+    } finally {
+      if (keyBytes) secureFill.call(keyBytes, 0);
+      if (plain) secureFill.call(plain, 0);
+      if (iv) secureFill.call(iv, 0);
+      if (ciphertext) secureFill.call(ciphertext, 0);
+      if (mnemonicSalt) secureFill.call(mnemonicSalt, 0);
     }
   }
 
@@ -1765,41 +2182,62 @@ export class MajikKey {
     const mnemonicSalt = new TextEncoder().encode(
       backupSaltFor(BACKUP_SALT_WRITE_VERSION),
     );
-    const keyBytes = await deriveKeyFromMnemonicArgon2(mnemonic, mnemonicSalt);
-    const iv = generateRandomBytes(IV_LENGTH);
-    const ciphertext = aesGcmEncrypt(keyBytes, iv, identity.privateRaw);
+    let keyBytes: Uint8Array | undefined;
+    let iv: Uint8Array | undefined;
+    let ciphertext: Uint8Array | undefined;
+    try {
+      keyBytes = await deriveKeyFromMnemonicArgon2(mnemonic, mnemonicSalt);
+      iv = generateRandomBytes(IV_LENGTH);
+      ciphertext = aesGcmEncrypt(keyBytes, iv, identity.privateRaw);
 
-    return utf8ToBase64(
-      JSON.stringify({
-        id: identity.id,
-        iv: arrayToBase64(iv),
-        ciphertext: arrayToBase64(ciphertext),
-        publicKey: arrayToBase64(identity.publicRaw),
-        fingerprint: identity.fingerprint,
-        backupKdfVersion: KDF_VERSION.ARGON2ID,
-        backupSaltVersion: BACKUP_SALT_WRITE_VERSION,
-      }),
-    );
+      return utf8ToBase64(
+        JSON.stringify({
+          id: identity.id,
+          iv: arrayToBase64(iv),
+          ciphertext: arrayToBase64(ciphertext),
+          publicKey: arrayToBase64(identity.publicRaw),
+          fingerprint: identity.fingerprint,
+          backupKdfVersion: KDF_VERSION.ARGON2ID,
+          backupSaltVersion: BACKUP_SALT_WRITE_VERSION,
+        }),
+      );
+    } finally {
+      if (keyBytes) secureFill.call(keyBytes, 0);
+      if (iv) secureFill.call(iv, 0);
+      if (ciphertext) secureFill.call(ciphertext, 0);
+      secureFill.call(mnemonicSalt, 0);
+    }
   }
 
   private static async _deriveLegacyMnemonicKey(
     mnemonic: string,
   ): Promise<CryptoKey> {
     const salt = new TextEncoder().encode(LEGACY_MAJIK_MNEMONIC_SALT);
-    const keyMaterial = await crypto.subtle.importKey(
-      "raw",
-      new TextEncoder().encode(mnemonic),
-      { name: "PBKDF2" },
-      false,
-      ["deriveKey"],
-    );
-    return crypto.subtle.deriveKey(
-      { name: "PBKDF2", salt, iterations: 200_000, hash: "SHA-256" },
-      keyMaterial,
-      { name: "AES-GCM", length: 256 },
-      false,
-      ["encrypt", "decrypt"],
-    );
+    const mnemonicBytes = new TextEncoder().encode(mnemonic);
+    try {
+      const keyMaterial = await crypto.subtle.importKey(
+        "raw",
+        mnemonicBytes,
+        { name: "PBKDF2" },
+        false,
+        ["deriveKey"],
+      );
+      return await crypto.subtle.deriveKey(
+        {
+          name: "PBKDF2",
+          salt,
+          iterations: KDF_PROFILES.BACKUP_PBKDF2_V1.iterations,
+          hash: "SHA-256",
+        },
+        keyMaterial,
+        { name: "AES-GCM", length: 256 },
+        false,
+        ["encrypt", "decrypt"],
+      );
+    } finally {
+      secureFill.call(salt, 0);
+      secureFill.call(mnemonicBytes, 0);
+    }
   }
 
   // ── WEB3 (EXPERIMENTAL) ─────────────────────────────────────────────────────
@@ -1812,27 +2250,27 @@ export class MajikKey {
 
     const solanaMaterial = this._getOrDeriveSolanaMaterial();
 
-    const btcSecret = this._store.peekSecretKey(KeyId.BTC);
+    const btcSecret = this.#store.peekSecretKey(KeyId.BTC);
     const btcMaterial: BitcoinKeypairMaterial | undefined =
-      btcSecret && this._store.has(KeyId.BTC)
+      btcSecret && this.#store.has(KeyId.BTC)
         ? {
             privateKey: btcSecret,
-            publicKey: this._store.getPublicKey(KeyId.BTC),
+            publicKey: this.#store.getPublicKey(KeyId.BTC),
           }
         : undefined;
 
-    const ethSecret = this._store.peekSecretKey(KeyId.ETH);
+    const ethSecret = this.#store.peekSecretKey(KeyId.ETH);
     const ethMaterial: EthereumKeypairMaterial | undefined =
-      ethSecret && this._store.has(KeyId.ETH)
+      ethSecret && this.#store.has(KeyId.ETH)
         ? {
             privateKey: ethSecret,
-            publicKey: this._store.getPublicKey(KeyId.ETH),
+            publicKey: this.#store.getPublicKey(KeyId.ETH),
           }
         : undefined;
 
     return {
       solana: {
-        publicKey: solanaMaterial.publicKey,
+        publicKey: solanaMaterial.publicKey.slice(),
         secretKey: solanaMaterial.secretKey,
         address: solanaAddressFromPublicKey(solanaMaterial.publicKey),
         getSolanaKeypair: () => toSolanaKeyPairSigner(solanaMaterial),
@@ -1865,7 +2303,7 @@ export class MajikKey {
 
   /** @experimental True if this MajikKey can currently produce Bitcoin material (unlocked + has a Bitcoin key). */
   get hasBitcoinKeypair(): boolean {
-    return this._store.peekSecretKey(KeyId.BTC) !== undefined;
+    return this.#store.peekSecretKey(KeyId.BTC) !== undefined;
   }
 
   /**
@@ -1881,7 +2319,7 @@ export class MajikKey {
     if (!options?.standard && !options?.path) {
       return {
         privateKey: this.getBtcSecretKey(),
-        publicKey: this._store.getPublicKey(KeyId.BTC),
+        publicKey: this.#store.getPublicKey(KeyId.BTC),
       };
     }
     throw new MajikKeyError(
@@ -1901,7 +2339,11 @@ export class MajikKey {
       throw new MajikKeyError("Invalid BIP39 mnemonic phrase");
     }
     const seed = await mnemonicToSeed(mnemonic);
-    return deriveBitcoinKeypairFromSeed(seed, { standard: true });
+    try {
+      return deriveBitcoinKeypairFromSeed(seed, { standard: true });
+    } finally {
+      secureFill.call(seed, 0);
+    }
   }
 
   /** @experimental WIF export of the stored (domain-separated) Bitcoin key. */
@@ -1913,7 +2355,7 @@ export class MajikKey {
 
   /** @experimental True if this account has a stored Ethereum key (works while locked). */
   get hasEthereum(): boolean {
-    return this._store.has(KeyId.ETH);
+    return this.#store.has(KeyId.ETH);
   }
 
   /**
@@ -1921,18 +2363,18 @@ export class MajikKey {
    * address MetaMask shows for this mnemonic). Public-only, so it works while locked.
    */
   getEthereumAddress(): string {
-    if (!this._store.has(KeyId.ETH))
+    if (!this.#store.has(KeyId.ETH))
       throw new MajikKeyError(
         "No Ethereum key — add it with addKeys([KeyId.ETH], mnemonic, passphrase).",
       );
-    return ethereumAddressFromPublicKey(this._store.getPublicKey(KeyId.ETH));
+    return ethereumAddressFromPublicKey(this.#store.getPublicKey(KeyId.ETH));
   }
 
   /** @experimental Raw Ethereum keypair material. Requires an unlocked account. */
   getEthereumKeypairMaterial(): EthereumKeypairMaterial {
     return {
       privateKey: this._requireSecret(KeyId.ETH),
-      publicKey: this._store.getPublicKey(KeyId.ETH),
+      publicKey: this.#store.getPublicKey(KeyId.ETH),
     };
   }
 
@@ -1945,19 +2387,19 @@ export class MajikKey {
 
   /** @experimental True if this MajikKey can currently produce a Solana keypair (unlocked + has Ed25519). */
   get hasSolanaKeypair(): boolean {
-    return this._store.peekSecretKey(KeyId.ED25519) !== undefined;
+    return this.#store.peekSecretKey(KeyId.ED25519) !== undefined;
   }
 
   private _getOrDeriveSolanaMaterial(): SolanaKeypairMaterial {
-    const ed = this._store.peekSecretKey(KeyId.ED25519);
+    const ed = this.#store.peekSecretKey(KeyId.ED25519);
     if (!ed)
       throw new MajikKeyError(
         "No Ed25519 secret key — MajikKey must be unlocked and have signing keys.",
       );
-    if (!this._solanaKeypairMaterial) {
-      this._solanaKeypairMaterial = deriveSolanaKeypairFromEdSecretKey(ed);
+    if (!this.#solanaKeypairMaterial) {
+      this.#solanaKeypairMaterial = deriveSolanaKeypairFromEdSecretKey(ed);
     }
-    return this._solanaKeypairMaterial;
+    return this.#solanaKeypairMaterial;
   }
 
   /** @experimental Raw Solana keypair material. `reuseMessageKey: true` reuses the message-signing Ed25519 key. */

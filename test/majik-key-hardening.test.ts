@@ -20,6 +20,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 
 import { MajikKey, KeyId, CORE_KEYS } from "../src/majik-key";
 import { KEY_ALGORITHMS } from "../src/core/keys/registry";
+import { KeyStore } from "../src/core/keys/key-store";
 import {
   arrayToBase64,
   base64ToUint8Array,
@@ -557,6 +558,79 @@ describe("MajikKey — hardening / adversarial coverage", () => {
       },
     );
 
+    it("returns a defensive copy from the publicKey getter", () => {
+      const key = MajikKey.fromJSON(coreKey.toJSON());
+      const before = key.publicKeyBase64;
+      const exposed = key.publicKey;
+      exposed.raw.fill(0);
+      expect(key.publicKeyBase64).toBe(before);
+      expect(arrayToBase64(key.publicKey.raw)).toBe(before);
+    });
+
+    it("keeps account state in runtime-private fields and returns a detached timestamp", () => {
+      const key = MajikKey.fromJSON(coreKey.toJSON());
+      const timestamp = key.timestamp;
+      const originalTimestamp = timestamp.getTime();
+
+      timestamp.setTime(0);
+
+      expect(key.timestamp.getTime()).toBe(originalTimestamp);
+      expect((key as any)._store).toBeUndefined();
+      expect((key as any)._publicKey).toBeUndefined();
+      expect((key as any)._publicKeyBase64).toBeUndefined();
+      expect((key as any)._salt).toBeUndefined();
+      expect((key as any)._kdfVersion).toBeUndefined();
+      expect((key as any)._solanaKeypairMaterial).toBeUndefined();
+    });
+
+    it("copies the Date supplied to the account constructor", () => {
+      const json = coreKey.toJSON({ legacy: false });
+      const inputTimestamp = new Date("2026-12-07T00:00:00.000Z");
+      const originalTime = inputTimestamp.getTime();
+      const account = new (MajikKey as any)({
+        id: json.id,
+        fingerprint: json.fingerprint,
+        salt: json.salt,
+        backup: json.backup,
+        label: json.label,
+        timestamp: inputTimestamp,
+        kdfVersion: json.kdfVersion,
+        mnemonicLanguage: json.mnemonicLanguage,
+        store: KeyStore.fromEntries(json.keys!),
+      });
+
+      inputTimestamp.setTime(0);
+      expect(account.timestamp.getTime()).toBe(originalTime);
+    });
+
+    it("preserves legacy account ids while still binding fingerprints to X25519 keys", () => {
+      const json: any = clone(coreKey.toJSON({ legacy: false }));
+      json.id = "legacy-external-account-id";
+
+      const restored = MajikKey.fromJSON(json);
+      expect(restored.id).toBe("legacy-external-account-id");
+      expect(restored.fingerprint).toBe(coreKey.fingerprint);
+    });
+
+    it("rejects invalid timestamps in account JSON", () => {
+      const json: any = clone(coreKey.toJSON({ legacy: false }));
+      json.timestamp = "not-a-date";
+      expect(() => MajikKey.fromJSON(json)).toThrow(/timestamp must be a valid date/);
+    });
+
+    it("rejects a registry account whose X25519 slot has no encrypted private key", () => {
+      const json: any = clone(coreKey.toJSON({ legacy: false }));
+      const identity = json.keys.find((entry: any) => entry.id === KeyId.X25519);
+      delete identity.encryptedSecretKey;
+      expect(() => MajikKey.fromJSON(json)).toThrow(/must include its encrypted private key/);
+    });
+
+    it("rejects a fingerprint that does not bind to the X25519 public key", () => {
+      const json: any = clone(coreKey.toJSON({ legacy: false }));
+      json.fingerprint = arrayToBase64(new Uint8Array(32).fill(0xA5));
+      expect(() => MajikKey.fromJSON(json)).toThrow(/fingerprint does not match/);
+    });
+
     it("rejects a mismatched X25519 public key", () => {
       const json: any = clone(
         coreKey.toJSON({
@@ -605,6 +679,24 @@ describe("MajikKey — hardening / adversarial coverage", () => {
       expect(() => MajikKey.fromJSON(json)).toThrow();
     });
 
+    it.each([0, -1, 1.5, "1", null])(
+      "rejects malformed keysVersion values: %j",
+      (version) => {
+        const json: any = clone(coreKey.toJSON({ legacy: false }));
+        json.keysVersion = version;
+        expect(() => MajikKey.fromJSON(json)).toThrow(/keysVersion/);
+      },
+    );
+
+    it.each([0, -1, 1.5, 3, "2", null])(
+      "rejects unsupported or malformed KDF versions: %j",
+      (version) => {
+        const json: any = clone(coreKey.toJSON({ legacy: false }));
+        json.kdfVersion = version;
+        expect(() => MajikKey.fromJSON(json)).toThrow(/Unsupported KDF version/);
+      },
+    );
+
     it("rejects unsupported future keysVersion values", () => {
       const json: any = clone(
         coreKey.toJSON({
@@ -627,7 +719,7 @@ describe("MajikKey — hardening / adversarial coverage", () => {
       const future = {
         id: "pq:future-ml-kem-2048",
         publicKey: "AAAA",
-        encryptedSecretKey: "BBBB",
+        encryptedSecretKey: Buffer.alloc(28, 0x5a).toString("base64"),
         derivation: {
           scheme: "future-kdf",
           version: 99,
@@ -726,7 +818,6 @@ describe("MajikKey — hardening / adversarial coverage", () => {
         const key = MajikKey.fromJSON(json);
 
         await expect(key.unlock(PASSPHRASE)).rejects.toThrow();
-
         expect(key.isLocked).toBe(true);
       },
       CRYPTO_TIMEOUT,
@@ -745,11 +836,7 @@ describe("MajikKey — hardening / adversarial coverage", () => {
 
         entry.encryptedSecretKey = arrayToBase64(new Uint8Array(1));
 
-        const key = MajikKey.fromJSON(json);
-
-        await expect(key.unlock(PASSPHRASE)).rejects.toThrow();
-
-        expect(key.isLocked).toBe(true);
+        expect(() => MajikKey.fromJSON(json)).toThrow(/encrypted secret length/);
       },
       CRYPTO_TIMEOUT,
     );
@@ -767,6 +854,44 @@ describe("MajikKey — hardening / adversarial coverage", () => {
 
       expect(restored.isUnlocked).toBe(true);
       expect(snapshot(restored)).toEqual(snapshot(fullKey));
+    });
+
+    it("rejects unsupported registry versions in dangerous imports", () => {
+      const exported: any = fullKey.toDangerousJSON();
+      exported.keysVersion = 999;
+      expect(() => MajikKey.fromDangerousJSON(exported)).toThrow(/Upgrade the library/);
+    });
+
+    it("rejects non-canonical raw secret encodings in dangerous imports", () => {
+      const exported: any = fullKey.toDangerousJSON();
+      exported.privateKeyBase64 = exported.privateKeyBase64.replace(/=+$/, "");
+      expect(() => MajikKey.fromDangerousJSON(exported)).toThrow(/Non-canonical base64/);
+    });
+
+    it("preserves independent account ids in dangerous imports", () => {
+      const exported: any = fullKey.toDangerousJSON();
+      exported.id = "legacy-external-account-id";
+
+      const restored = MajikKey.fromDangerousJSON(exported);
+      expect(restored.id).toBe("legacy-external-account-id");
+      expect(restored.fingerprint).toBe(fullKey.fingerprint);
+    });
+
+    it("rejects dangerous imports without an encrypted X25519 identity secret", () => {
+      const exported: any = fullKey.toDangerousJSON();
+      const identity = exported.keys.find((entry: any) => entry.id === KeyId.X25519);
+      delete identity.encryptedSecretKey;
+      expect(() => MajikKey.fromDangerousJSON(exported)).toThrow(
+        /must include its encrypted private key/,
+      );
+    });
+
+    it("rejects dangerous imports whose raw secret does not match the stored public key", () => {
+      const exported: any = fullKey.toDangerousJSON();
+      const substitutedSecret = arrayToBase64(new Uint8Array(32).fill(7));
+      exported.privateKeyBase64 = substitutedSecret;
+      exported.secretKeys[KeyId.X25519] = substitutedSecret;
+      expect(() => MajikKey.fromDangerousJSON(exported)).toThrow(/does not match/);
     });
 
     it("accepts string-form dangerous JSON", () => {
@@ -836,6 +961,49 @@ describe("MajikKey — hardening / adversarial coverage", () => {
           PASSPHRASE,
         ),
       ).rejects.toThrow();
+    });
+
+    it("rejects oversized MnemonicJSON strings before parsing", async () => {
+      await expect(
+        MajikKey.fromMnemonicJSON(" ".repeat(256 * 1024 + 1), PASSPHRASE),
+      ).rejects.toThrow(/256 KiB input limit/);
+    });
+
+    it("rejects sparse or accessor-backed mnemonic word arrays", async () => {
+      await expect(
+        MajikKey.fromMnemonicJSON(
+          { id: "backup", seed: new Array(12) } as any,
+          PASSPHRASE,
+        ),
+      ).rejects.toThrow(/dense/);
+
+      const seed = mnemonic.split(" ");
+      Object.defineProperty(seed, "0", {
+        enumerable: true,
+        configurable: true,
+        get: () => mnemonic.split(" ")[0],
+      });
+      await expect(
+        MajikKey.fromMnemonicJSON({ id: "backup", seed } as any, PASSPHRASE),
+      ).rejects.toThrow(/dense word values/);
+    });
+
+    it("rejects accessor-backed root fields and unsupported versions", async () => {
+      const accessor = Object.defineProperty(
+        { id: "backup" },
+        "seed",
+        { enumerable: true, get: () => mnemonic.split(" ") },
+      );
+      await expect(
+        MajikKey.fromMnemonicJSON(accessor as any, PASSPHRASE),
+      ).rejects.toThrow(/accessors/);
+
+      await expect(
+        MajikKey.fromMnemonicJSON(
+          { id: "backup", seed: mnemonic.split(" "), version: 999 } as any,
+          PASSPHRASE,
+        ),
+      ).rejects.toThrow(/Unsupported MnemonicJSON version/);
     });
 
     it("rejects a missing id", async () => {

@@ -1,9 +1,9 @@
 /**
  * MJKKEY v1 binary-container and CBOR payload limits.
  */
-export const MJKKEY_MAGIC = [
+export const MJKKEY_MAGIC = Object.freeze([
   0x4d, 0x4a, 0x4b, 0x4b, 0x45, 0x59,
-] as const; // "MJKKEY"
+] as const); // "MJKKEY"
 
 export const MJKKEY_MAGIC_LENGTH = MJKKEY_MAGIC.length;
 export const MJKKEY_CONTAINER_VERSION = 0x01 as const;

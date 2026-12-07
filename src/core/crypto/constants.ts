@@ -1,4 +1,4 @@
-export const KEY_ALGO = { name: "ECDH", namedCurve: "X25519" } as const;
+export const KEY_ALGO = Object.freeze({ name: "ECDH", namedCurve: "X25519" } as const);
 
 // ── Salts ─────────────────────────────────────────────────────────────────────
 // Current names (MajikKey). Used for everything written by this version.
@@ -20,7 +20,7 @@ export const LEGACY_MAJIK_MNEMONIC_SALT = "MajikMessageMnemonicSalt";
  *   1 → LEGACY_MAJIK_MNEMONIC_SALT   (every backup written before 0.8)
  *   2 → MAJIK_MNEMONIC_SALT          (written by 0.8+)
  */
-export const BACKUP_SALT_VERSION = { LEGACY: 1, CURRENT: 2 } as const;
+export const BACKUP_SALT_VERSION = Object.freeze({ LEGACY: 1, CURRENT: 2 } as const);
 export type BACKUP_SALT_VERSION = (typeof BACKUP_SALT_VERSION)[keyof typeof BACKUP_SALT_VERSION];
 
 /**
@@ -31,8 +31,17 @@ export type BACKUP_SALT_VERSION = (typeof BACKUP_SALT_VERSION)[keyof typeof BACK
  */
 export const BACKUP_SALT_WRITE_VERSION: BACKUP_SALT_VERSION = BACKUP_SALT_VERSION.CURRENT;
 
-export const backupSaltFor = (v: number | undefined): string =>
-  v === BACKUP_SALT_VERSION.CURRENT ? MAJIK_MNEMONIC_SALT : LEGACY_MAJIK_MNEMONIC_SALT;
+export const backupSaltFor = (v: number | undefined): string => {
+  switch (v) {
+    case undefined:
+    case BACKUP_SALT_VERSION.LEGACY:
+      return LEGACY_MAJIK_MNEMONIC_SALT;
+    case BACKUP_SALT_VERSION.CURRENT:
+      return MAJIK_MNEMONIC_SALT;
+    default:
+      throw new RangeError(`Unsupported mnemonic backup salt version: ${String(v)}`);
+  }
+};
 
 /**
  * ⚠️ FROZEN. This string is part of the legacy-v1 ML-DSA-87 derivation
@@ -46,27 +55,61 @@ export const MAJIK_SIGNATURE_SEED = "MajikSignatureSeedDSA";
  * Stored alongside every encrypted private key blob so the correct
  * derivation function is always used on decryption.
  */
-export const KDF_VERSION = {
+export const KDF_VERSION = Object.freeze({
   PBKDF2: 1, // legacy — read-only support for existing accounts
   ARGON2ID: 2, // current — all new accounts and re-encryptions
-} as const;
+} as const);
 
 export type KDF_VERSION = (typeof KDF_VERSION)[keyof typeof KDF_VERSION];
 
 /** Argon2id parameters. */
-export const ARGON2_PARAMS = {
-  PASSPHRASE: {
+export const ARGON2_PARAMS = Object.freeze({
+  PASSPHRASE: Object.freeze({
     m: 65536, // memory in KB (64 MB)
     t: 3, // time cost (passes)
     p: 4, // parallelism (lanes)
     dkLen: 32, // output length in bytes (256-bit AES key)
-  },
-  MNEMONIC: {
+  }),
+  MNEMONIC: Object.freeze({
     m: 65536, // 64 MB
     t: 3,
     p: 2,
     dkLen: 32,
-  },
-} as const;
+  }),
+} as const);
 
 export type ARGON2_PARAMS = (typeof ARGON2_PARAMS)[keyof typeof ARGON2_PARAMS];
+
+/**
+ * Immutable KDF profiles. Profile identifiers are compatibility contracts:
+ * changing any listed parameter requires a new identifier and test vectors.
+ * Vault and mnemonic-backup profiles intentionally have separate purposes.
+ */
+export const KDF_PROFILES = Object.freeze({
+  VAULT_PBKDF2_V1: Object.freeze({
+    id: KDF_VERSION.PBKDF2,
+    algorithm: "PBKDF2-SHA256",
+    purpose: "vault",
+    iterations: 250_000,
+    keyLength: 32,
+  }),
+  VAULT_ARGON2ID_V2: Object.freeze({
+    id: KDF_VERSION.ARGON2ID,
+    algorithm: "Argon2id",
+    purpose: "vault",
+    ...ARGON2_PARAMS.PASSPHRASE,
+  }),
+  BACKUP_PBKDF2_V1: Object.freeze({
+    id: KDF_VERSION.PBKDF2,
+    algorithm: "PBKDF2-SHA256",
+    purpose: "mnemonic-backup",
+    iterations: 200_000,
+    keyLength: 32,
+  }),
+  BACKUP_ARGON2ID_V2: Object.freeze({
+    id: KDF_VERSION.ARGON2ID,
+    algorithm: "Argon2id",
+    purpose: "mnemonic-backup",
+    ...ARGON2_PARAMS.MNEMONIC,
+  }),
+} as const);

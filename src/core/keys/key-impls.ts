@@ -63,7 +63,12 @@ function assertSeed(seed64: Uint8Array) {
 
 /** Ed25519 from seed[0..32]; X25519 is converted from this same keypair. */
 function edFromSeed(seed64: Uint8Array) {
-  return ed25519.generateKeyPairFromSeed(seed64.slice(0, 32));
+  const seed32 = new Uint8Array(seed64.subarray(0, 32));
+  try {
+    return ed25519.generateKeyPairFromSeed(seed32);
+  } finally {
+    seed32.fill(0);
+  }
 }
 
 const x25519Impl: KeyImpl = {
@@ -71,13 +76,22 @@ const x25519Impl: KeyImpl = {
   derive(seed64) {
     assertSeed(seed64);
     const ed = edFromSeed(seed64);
-    const pk = ed2curve.convertPublicKey(ed.publicKey);
-    const sk = ed2curve.convertSecretKey(ed.secretKey);
-    if (!pk || !sk)
-      throw new MajikKeyError(
-        "Failed to convert derived Ed25519 keys to Curve25519",
-      );
-    return { publicKey: new Uint8Array(pk), secretKey: new Uint8Array(sk) };
+    let convertedSecret: Uint8Array | null = null;
+    try {
+      const pk = ed2curve.convertPublicKey(ed.publicKey);
+      convertedSecret = ed2curve.convertSecretKey(ed.secretKey);
+      if (!pk || !convertedSecret)
+        throw new MajikKeyError(
+          "Failed to convert derived Ed25519 keys to Curve25519",
+        );
+      return {
+        publicKey: new Uint8Array(pk),
+        secretKey: new Uint8Array(convertedSecret),
+      };
+    } finally {
+      ed.secretKey.fill(0);
+      if (convertedSecret) convertedSecret.fill(0);
+    }
   },
 };
 
@@ -106,10 +120,13 @@ const mlDsa87Impl: KeyImpl = {
     const input = new Uint8Array(seed64.length + domain.length);
     input.set(seed64, 0);
     input.set(domain, seed64.length);
+    const derivedSeed = hash(input);
     try {
-      return ml_dsa87.keygen(hash(input)); // sha256(seed64 || domain) → 32-byte seed
+      return ml_dsa87.keygen(derivedSeed); // sha256(seed64 || domain) → 32-byte seed
     } finally {
+      derivedSeed.fill(0);
       input.fill(0);
+      domain.fill(0);
     }
   },
 };
@@ -215,16 +232,22 @@ const HKDF_IMPLS: KeyImpl[] = [
   hkdfImpl(KeyId.FALCON_1024, falcon1024 as unknown as Keygen, 48),
 ];
 
+const KEY_IMPLS_MUTABLE: Partial<Record<KeyId, KeyImpl>> = {
+  [KeyId.X25519]: x25519Impl,
+  [KeyId.ED25519]: ed25519Impl,
+  [KeyId.ML_KEM_768]: mlKem768Impl,
+  [KeyId.ML_DSA_87]: mlDsa87Impl,
+  [KeyId.BTC]: btcImpl,
+  [KeyId.ETH]: ethImpl,
+  ...Object.fromEntries(HKDF_IMPLS.map((i) => [i.id, i])),
+};
+
+for (const implementation of Object.values(KEY_IMPLS_MUTABLE)) {
+  if (implementation) Object.freeze(implementation);
+}
+
 export const KEY_IMPLS: Readonly<Partial<Record<KeyId, KeyImpl>>> =
-  Object.freeze({
-    [KeyId.X25519]: x25519Impl,
-    [KeyId.ED25519]: ed25519Impl,
-    [KeyId.ML_KEM_768]: mlKem768Impl,
-    [KeyId.ML_DSA_87]: mlDsa87Impl,
-    [KeyId.BTC]: btcImpl,
-    [KeyId.ETH]: ethImpl,
-    ...Object.fromEntries(HKDF_IMPLS.map((i) => [i.id, i])),
-  });
+  Object.freeze(KEY_IMPLS_MUTABLE);
 
 /** Derive the requested STORED keys from one BIP-39 seed. Caller zeroizes the seed. */
 export function deriveKeys(
@@ -232,13 +255,18 @@ export function deriveKeys(
   ids: readonly KeyId[],
 ): Map<KeyId, DerivedKeypair> {
   const out = new Map<KeyId, DerivedKeypair>();
-  for (const id of ids) {
-    const impl = KEY_IMPLS[id];
-    if (!impl)
-      throw new MajikKeyError(
-        `No derivation implementation registered for "${id}"`,
-      );
-    out.set(id, impl.derive(seed64));
+  try {
+    for (const id of ids) {
+      const impl = KEY_IMPLS[id];
+      if (!impl)
+        throw new MajikKeyError(
+          `No derivation implementation registered for "${id}"`,
+        );
+      out.set(id, impl.derive(seed64));
+    }
+    return out;
+  } catch (error) {
+    for (const pair of out.values()) pair.secretKey.fill(0);
+    throw error;
   }
-  return out;
 }

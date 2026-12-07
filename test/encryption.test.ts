@@ -1,9 +1,11 @@
 import { describe, it, expect } from "vitest";
 import { hash } from "@stablelib/sha256";
+import { generateKeyPair } from "@stablelib/x25519";
 import {
   EncryptionEngine,
   CryptoError,
 } from "../src/core/crypto/encryption-engine";
+import { x25519SharedSecret } from "../src/core/crypto/crypto-provider";
 import V from "../vectors/legacy-v1.vectors.json";
 const b64 = (u: Uint8Array) => Buffer.from(u).toString("base64");
 const sha = (u: Uint8Array) => b64(hash(u));
@@ -29,5 +31,29 @@ describe("EncryptionEngine delegates to the registry with identical output", () 
     await expect(
       EncryptionEngine.deriveIdentityFromMnemonic("  "),
     ).rejects.toThrow(CryptoError);
+  });
+});
+
+
+describe("x25519SharedSecret", () => {
+  it("derives the same shared secret for both parties", () => {
+    const alice = generateKeyPair();
+    const bob = generateKeyPair();
+    expect(x25519SharedSecret(alice.secretKey, bob.publicKey)).toEqual(
+      x25519SharedSecret(bob.secretKey, alice.publicKey),
+    );
+  });
+
+  it("rejects incorrectly sized inputs", () => {
+    expect(() => x25519SharedSecret(new Uint8Array(31), new Uint8Array(32))).toThrow(
+      /private key must be exactly 32 bytes/,
+    );
+    expect(() => x25519SharedSecret(new Uint8Array(32), new Uint8Array(33))).toThrow(
+      /public key must be exactly 32 bytes/,
+    );
+  });
+
+  it("rejects an all-zero shared secret from a low-order public input", () => {
+    expect(() => x25519SharedSecret(new Uint8Array(32).fill(7), new Uint8Array(32))).toThrow();
   });
 });
