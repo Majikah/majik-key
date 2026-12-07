@@ -53,7 +53,7 @@ export function looksLikePNG(bytes: Uint8Array): boolean {
   return PNG_MAGIC.every((byte, i) => bytes[i] === byte);
 }
 
-/** Zip local-file-header signature ("PK\\x03\\x04"), also covers empty-archive/spanned variants starting "PK". */
+/** Zip local-file-header signature ("PK\x03\x04"), also covers empty-archive/spanned variants starting "PK". */
 export function looksLikeZip(bytes: Uint8Array): boolean {
   return bytes.length > 2 && bytes[0] === 0x50 && bytes[1] === 0x4b;
 }
@@ -64,7 +64,7 @@ export function looksLikeZip(bytes: Uint8Array): boolean {
 
 /**
  * Returns whether a code point is ECMAScript whitespace or a line
- * terminator (the same set consumed by the former `\\s` expression).
+ * terminator (the same set consumed by the former `\s` expression).
  */
 function isWhitespaceCodePoint(codePoint: number): boolean {
   return (
@@ -105,7 +105,7 @@ export function toSafeFileName(value: string): string {
       character === ":" ||
       character === '"' ||
       character === "/" ||
-      character === "\\\\" ||
+      character === "\\" ||
       character === "|" ||
       character === "?" ||
       character === "*";
