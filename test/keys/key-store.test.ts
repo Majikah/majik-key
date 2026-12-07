@@ -66,14 +66,18 @@ describe("KeyStore", () => {
 
   it("attachSecrets validates keypair correspondence atomically", () => {
     const original = fresh(rnd());
-    const other = fresh(rnd());
     const locked = KeyStore.fromEntries(original.toEntries());
     const unrelated = new Map<KeyId, Uint8Array>();
-    for (const [id, secret] of other.exportSecrets()) {
+    for (const [id, secret] of original.exportSecrets()) {
       unrelated.set(id, secret.slice());
     }
 
-    expect(() => locked.attachSecrets(unrelated)).toThrow(/does not match/);
+    // The store factory uses a pinned mnemonic, so a second factory call would
+    // produce the same keypairs. Corrupt one same-length secret to create a
+    // genuine public/private mismatch while keeping the rest of the fixture valid.
+    unrelated.get(KeyId.X25519)![0] ^= 0x01;
+
+    expect(() => locked.attachSecrets(unrelated)).toThrow(/does not match namespace/);
     expect(locked.isUnlocked).toBe(false);
     for (const id of IDS) {
       expect(() => locked.getSecretKey(id)).toThrow(/locked/);

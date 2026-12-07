@@ -789,7 +789,7 @@ export class MajikKey {
           value.length > 64 * 1024
         ) {
           throw new MajikKeyError(
-            `Invalid MajikKeyDangerousJSON — missing or invalid "${field}"`,
+            `Invalid MajikKeyDangerousJSON — missing required fields or invalid "${field}"`,
           );
         }
       }
