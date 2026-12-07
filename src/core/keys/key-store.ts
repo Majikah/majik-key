@@ -369,7 +369,11 @@ export class KeyStore {
       for (const p of staged.values()) zero(p);
       throw e;
     }
-    for (const [id, secret] of staged) this.slots.get(id)!.secretKey = secret;
+    for (const [id, secret] of staged) {
+      const slot = this.slots.get(id)!;
+      zero(slot.secretKey);
+      slot.secretKey = secret;
+    }
     this._unlocked = true;
   }
 

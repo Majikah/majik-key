@@ -557,6 +557,15 @@ describe("MajikKey — hardening / adversarial coverage", () => {
       },
     );
 
+    it("returns a defensive copy from the publicKey getter", () => {
+      const key = MajikKey.fromJSON(coreKey.toJSON());
+      const before = key.publicKeyBase64;
+      const exposed = key.publicKey;
+      exposed.raw.fill(0);
+      expect(key.publicKeyBase64).toBe(before);
+      expect(arrayToBase64(key.publicKey.raw)).toBe(before);
+    });
+
     it("rejects a fingerprint that does not bind to the X25519 public key", () => {
       const json: any = clone(coreKey.toJSON({ legacy: false }));
       json.fingerprint = arrayToBase64(new Uint8Array(32).fill(0xA5));

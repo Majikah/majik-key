@@ -281,7 +281,7 @@ export class MajikKey {
   }
   /** X25519 public key. Always available, even when locked. */
   get publicKey(): X25519RawKey {
-    return this._publicKey;
+    return { ...this._publicKey, raw: this._publicKey.raw.slice() };
   }
   get publicKeyBase64(): MajikKeyAddress {
     return this._publicKeyBase64;
@@ -1578,7 +1578,7 @@ export class MajikKey {
 
     return new ContactClass({
       id: this._id,
-      publicKey: this._publicKey,
+      publicKey: { ...this._publicKey, raw: this._publicKey.raw.slice() },
       fingerprint: this._fingerprint,
       meta: { label: this._label, ...initialMeta },
       mlKey: arrayToBase64(this.mlKemPublicKey),
@@ -1599,7 +1599,7 @@ export class MajikKey {
     const blob = this._store.slot(KeyId.X25519)!.encryptedSecretKey!;
     return {
       id: this._id,
-      publicKey: this._publicKey,
+      publicKey: { ...this._publicKey, raw: this._publicKey.raw.slice() },
       fingerprint: this._fingerprint,
       privateKey: { raw: this._requireSecret(KeyId.X25519) },
       encryptedPrivateKey: blob.slice().buffer as ArrayBuffer,
