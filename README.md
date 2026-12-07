@@ -971,3 +971,12 @@ Developed by **Josef Elijah Fabian (Zelijah)** | [Majikah Solutions OPC](https:/
 - **Business Email**: [business@majikah.solutions](mailto:business@majikah.solutions)
 - **Official Website**: [https://www.thezelijah.world](https://www.thezelijah.world)
 - **Majikah Ecosystem**: [https://majikah.solutions](https://majikah.solutions)
+
+## CLI account and keypair management
+
+The mjkkey and majik-key executables support account creation, recovery,
+validation, passphrase management, JSON and native .mjkkey serialization,
+and portable standalone keypair import/export. Run majik-key --help for
+commands, or see CLI_README.md for the complete reference. Standalone keypair
+exports contain plaintext private keys and require an explicit risk
+acknowledgement.
