@@ -2090,8 +2090,8 @@ export class MajikKey {
     publicKeyBase64: string,
     expectedFingerprint: string,
   ): Promise<void> {
-    let iv: Uint8Array<ArrayBuffer> | undefined;
-    let ciphertext: Uint8Array<ArrayBuffer> | undefined;
+    let iv: Uint8Array | undefined;
+    let ciphertext: Uint8Array | undefined;
     let mnemonicSalt: Uint8Array | undefined;
     let keyBytes: Uint8Array | undefined;
     let plain: Uint8Array | null | undefined;
@@ -2151,9 +2151,9 @@ export class MajikKey {
       const legacyKey = await MajikKey._deriveLegacyMnemonicKey(mnemonic);
       try {
         plain = new Uint8Array(await crypto.subtle.decrypt(
-          { name: "AES-GCM", iv },
+          { name: "AES-GCM", iv: iv.buffer as ArrayBuffer },
           legacyKey,
-          ciphertext,
+          ciphertext.buffer as ArrayBuffer,
         ));
         validateBackupPlaintext(plain);
       } catch {
