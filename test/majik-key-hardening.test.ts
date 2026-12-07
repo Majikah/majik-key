@@ -582,6 +582,13 @@ describe("MajikKey — hardening / adversarial coverage", () => {
       expect((key as any)._solanaKeypairMaterial).toBeUndefined();
     });
 
+    it("rejects a registry account whose X25519 slot has no encrypted private key", () => {
+      const json: any = clone(coreKey.toJSON({ legacy: false }));
+      const identity = json.keys.find((entry: any) => entry.id === KeyId.X25519);
+      delete identity.encryptedSecretKey;
+      expect(() => MajikKey.fromJSON(json)).toThrow(/must include its encrypted private key/);
+    });
+
     it("rejects a fingerprint that does not bind to the X25519 public key", () => {
       const json: any = clone(coreKey.toJSON({ legacy: false }));
       json.fingerprint = arrayToBase64(new Uint8Array(32).fill(0xA5));
