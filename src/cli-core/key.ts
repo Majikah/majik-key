@@ -14,6 +14,7 @@ import { knownKeyIds } from "../core/keys/registry.js";
 
 import { CliError, UsageError, errorMessage } from "./errors.js";
 import {
+  readBytes,
   readJsonFile,
   resolveCliPath,
   resolveOutputPath,
@@ -58,6 +59,28 @@ export async function loadKeyFile(path: string): Promise<LoadedKey> {
         "Restore it into a key file with `majik-key import`.",
     );
   }
+
+  const bytes = await readBytes(resolved);
+  const isMJKKEY = bytes.length >= 6 &&
+    bytes[0] === 0x4d && bytes[1] === 0x4a && bytes[2] === 0x4b &&
+    bytes[3] === 0x4b && bytes[4] === 0x45 && bytes[5] === 0x59;
+
+  if (extension === ".mjkkey" || isMJKKEY) {
+    try {
+      return {
+        key: await MajikKey.fromMJKKEY(bytes),
+        path: resolved,
+        dangerous: false,
+      };
+    } catch (error) {
+      throw new CliError(
+        "Failed to load MJKKEY account \"" + resolved + "\": " + errorMessage(error),
+      );
+    } finally {
+      bytes.fill(0);
+    }
+  }
+  bytes.fill(0);
 
   const json = await readJsonFile(resolved);
 
