@@ -359,11 +359,17 @@ export class KeyStore {
   // ── crypto primitives (same on-disk format as every blob since v1) ────────
   static seal(aesKey: Uint8Array, plaintext: Uint8Array): Uint8Array {
     const iv = generateRandomBytes(IV_LENGTH);
-    const ct = aesGcmEncrypt(aesKey, iv, plaintext);
-    const out = new Uint8Array(iv.length + ct.length);
-    out.set(iv, 0);
-    out.set(ct, iv.length);
-    return out;
+    let ciphertext: Uint8Array | undefined;
+    try {
+      ciphertext = aesGcmEncrypt(aesKey, iv, plaintext);
+      const out = new Uint8Array(iv.length + ciphertext.length);
+      out.set(iv, 0);
+      out.set(ciphertext, iv.length);
+      return out;
+    } finally {
+      zero(iv);
+      zero(ciphertext);
+    }
   }
 
   static open(aesKey: Uint8Array, blob: Uint8Array, label: string): Uint8Array {
