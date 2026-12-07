@@ -953,6 +953,49 @@ describe("MajikKey — hardening / adversarial coverage", () => {
       ).rejects.toThrow();
     });
 
+    it("rejects oversized MnemonicJSON strings before parsing", async () => {
+      await expect(
+        MajikKey.fromMnemonicJSON(" ".repeat(256 * 1024 + 1), PASSPHRASE),
+      ).rejects.toThrow(/256 KiB input limit/);
+    });
+
+    it("rejects sparse or accessor-backed mnemonic word arrays", async () => {
+      await expect(
+        MajikKey.fromMnemonicJSON(
+          { id: "backup", seed: new Array(12) } as any,
+          PASSPHRASE,
+        ),
+      ).rejects.toThrow(/dense/);
+
+      const seed = mnemonic.split(" ");
+      Object.defineProperty(seed, "0", {
+        enumerable: true,
+        configurable: true,
+        get: () => mnemonic.split(" ")[0],
+      });
+      await expect(
+        MajikKey.fromMnemonicJSON({ id: "backup", seed } as any, PASSPHRASE),
+      ).rejects.toThrow(/dense word values/);
+    });
+
+    it("rejects accessor-backed root fields and unsupported versions", async () => {
+      const accessor = Object.defineProperty(
+        { id: "backup" },
+        "seed",
+        { enumerable: true, get: () => mnemonic.split(" ") },
+      );
+      await expect(
+        MajikKey.fromMnemonicJSON(accessor as any, PASSPHRASE),
+      ).rejects.toThrow(/accessors/);
+
+      await expect(
+        MajikKey.fromMnemonicJSON(
+          { id: "backup", seed: mnemonic.split(" "), version: 999 } as any,
+          PASSPHRASE,
+        ),
+      ).rejects.toThrow(/Unsupported MnemonicJSON version/);
+    });
+
     it("rejects a missing id", async () => {
       await expect(
         MajikKey.fromMnemonicJSON(
