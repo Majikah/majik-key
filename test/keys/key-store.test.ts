@@ -281,6 +281,38 @@ describe("KeyStore", () => {
     );
   });
 
+  it("rejects incomplete reseal commits without changing any ciphertext", () => {
+    const oldKey = rnd();
+    const newKey = rnd();
+    const store = KeyStore.fromEntries(fresh(oldKey).toEntries());
+    const before = JSON.stringify(store.toEntries());
+    const blobs = store.prepareReseal(() => oldKey, newKey);
+    blobs.delete(KeyId.BTC);
+
+    expect(() => store.commitReseal(blobs)).toThrow(/every encrypted key/);
+    expect(JSON.stringify(store.toEntries())).toBe(before);
+    store.unlock(() => oldKey);
+    expect(store.isUnlocked).toBe(true);
+
+    for (const blob of blobs.values()) blob.fill(0);
+  });
+
+  it("rejects non-canonical base64 key material at registry and legacy boundaries", () => {
+    const entries = fresh(rnd()).toEntries();
+    entries[0].publicKey = "!!!!";
+    expect(() => KeyStore.fromEntries(entries)).toThrow(/base64/i);
+
+    expect(() =>
+      KeyStore.fromLegacyJSON({ publicKey: "not base64" }),
+    ).toThrow(/base64/i);
+
+    const accessor = Object.defineProperty({}, "publicKey", {
+      enumerable: true,
+      get: () => "AAAA",
+    });
+    expect(() => KeyStore.fromLegacyJSON(accessor as any)).toThrow(/accessors/i);
+  });
+
   it("unknown (newer-version) entries round-trip untouched and block re-seal", () => {
     const aes = rnd();
     const entries = fresh(aes).toEntries();
