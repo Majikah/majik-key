@@ -535,23 +535,10 @@ export class KeyStore {
         (algorithm.status === "stable" || algorithm.status === "experimental");
       if (!isManaged) {
         zero(checkedPublic);
-        const allowedFields = new Set([
-          "id", "publicKey", "encryptedSecretKey", "derivation", "createdAt",
-        ]);
-        const hasExtensions = Reflect.ownKeys(descriptors).some(
-          (key) => typeof key !== "string" || !allowedFields.has(key),
-        );
-        if (hasExtensions) {
-          store.#opaque.push(cloneOpaqueEntry(e));
-        } else {
-          store.#opaque.push({
-            id: e.id,
-            publicKey: e.publicKey,
-            encryptedSecretKey: e.encryptedSecretKey,
-            derivation: { ...e.derivation },
-            createdAt: e.createdAt,
-          });
-        } // unknown, reserved, unsupported and derived ids remain opaque
+        store.#opaque.push(cloneOpaqueEntry(e));
+        // Unknown, reserved, unsupported and derived ids remain opaque. Deep
+        // copy every field—including nested derivation extensions—within the
+        // bounded JSON-data budget so no caller-owned object is retained.
         continue;
       }
       const allowedManagedFields = new Set([
