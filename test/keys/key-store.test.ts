@@ -51,9 +51,10 @@ describe("KeyStore", () => {
   it("rejects a substituted public key even when the encrypted secret is unchanged", () => {
     const aes = rnd();
     const entries = fresh(aes).toEntries();
-    const substituted = Uint8Array.from(Buffer.from(entries[0].publicKey, "base64"));
+    const target = entries.find((entry) => entry.id === KeyId.X25519)!;
+    const substituted = Uint8Array.from(Buffer.from(target.publicKey, "base64"));
     substituted[0] ^= 0x01;
-    entries[0] = { ...entries[0], publicKey: b64(substituted) };
+    target.publicKey = b64(substituted);
 
     const store = KeyStore.fromEntries(entries);
     expect(() => store.unlock(() => aes)).toThrow(/does not match its stored public key/);
@@ -67,9 +68,10 @@ describe("KeyStore", () => {
     const original = fresh(rnd());
     const other = fresh(rnd());
     const locked = KeyStore.fromEntries(original.toEntries());
-    const unrelated = new Map(
-      [...other.exportSecrets()].map(([id, secret]) => [id, secret.slice()]),
-    );
+    const unrelated = new Map<KeyId, Uint8Array>();
+    for (const [id, secret] of other.exportSecrets()) {
+      unrelated.set(id, secret.slice());
+    }
 
     expect(() => locked.attachSecrets(unrelated)).toThrow(/does not match/);
     expect(locked.isUnlocked).toBe(false);
