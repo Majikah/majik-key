@@ -602,7 +602,19 @@ export class KeyStore {
         `${slot.id} secret key`,
       );
       try {
+        const validated = validateKeypairInput({
+          id: slot.id,
+          public: slot.publicKey,
+          private: plain,
+        });
+        zero(validated.publicKey);
+        zero(validated.privateKey);
         out.set(slot.id, KeyStore.seal(newKey, plain));
+      } catch (error) {
+        throw new MajikKeyError(
+          `Decrypted secret for "${slot.id}" does not match its stored public key`,
+          error,
+        );
       } finally {
         zero(plain);
       }
