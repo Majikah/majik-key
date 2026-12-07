@@ -856,7 +856,7 @@ describe("MajikKey", () => {
       const future = {
         id: "pq:future-kem-9000",
         publicKey: "AAAA",
-        encryptedSecretKey: "BBBB",
+        encryptedSecretKey: Buffer.alloc(28, 0x5a).toString("base64"),
         derivation: { scheme: "x", version: 9 },
       };
       const re = MajikKey.fromJSON({ ...j, keys: [...j.keys, future] });
