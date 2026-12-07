@@ -581,7 +581,7 @@ export class MajikKey {
         );
 
         const account = new MajikKey({
-          id: d.fingerprint,
+          id: parsed.id || d.fingerprint,
           fingerprint: d.fingerprint,
           salt: d.salt,
           backup,
@@ -672,11 +672,6 @@ export class MajikKey {
         });
       }
 
-      if (base.id !== base.fingerprint) {
-        throw new MajikKeyError(
-          "Invalid MajikKey JSON: account id must match its X25519 fingerprint",
-        );
-      }
       if (!Number.isFinite(Date.parse(base.timestamp))) {
         throw new MajikKeyError("Invalid MajikKey JSON: timestamp must be a valid date");
       }
@@ -876,11 +871,6 @@ export class MajikKey {
         );
       }
 
-      if (anyParsed.id !== anyParsed.fingerprint) {
-        throw new MajikKeyError(
-          "Invalid MajikKeyDangerousJSON: account id must match its X25519 fingerprint",
-        );
-      }
       if (!Number.isFinite(Date.parse(anyParsed.timestamp as string))) {
         throw new MajikKeyError("Invalid MajikKeyDangerousJSON: timestamp must be a valid date");
       }
@@ -1925,8 +1915,7 @@ export class MajikKey {
           throw new MajikKeyError("Invalid X25519 backup ciphertext length");
         }
         if (
-          fingerprintFromPublicRaw(backupPublicKey) !== parsed.fingerprint ||
-          (parsed.id !== undefined && parsed.id !== parsed.fingerprint)
+          fingerprintFromPublicRaw(backupPublicKey) !== parsed.fingerprint
         ) {
           throw new MajikKeyError(
             "Backup identity metadata does not match its X25519 public key",
@@ -1968,8 +1957,7 @@ export class MajikKey {
       try {
         if (
           parsed.fingerprint !== d.fingerprint ||
-          parsed.publicKey !== arrayToBase64(d.xPublic) ||
-          (parsed.id !== undefined && parsed.id !== d.fingerprint)
+          parsed.publicKey !== arrayToBase64(d.xPublic)
         ) {
           throw new MajikKeyError(
             "Mnemonic backup identity does not match the supplied recovery phrase",
