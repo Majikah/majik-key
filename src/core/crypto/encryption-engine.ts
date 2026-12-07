@@ -13,6 +13,11 @@ import type {
 
 const secureFill = Uint8Array.prototype.fill;
 
+/**
+ * In-memory view of the account's classical and post-quantum identity keys.
+ * Secret fields are plaintext while present and must not be logged or persisted
+ * outside the encrypted account representation.
+ */
 export interface EncryptionIdentity {
   publicKey: X25519RawKey; // X25519 public key
   privateKey: X25519RawKey; // X25519 private key
@@ -120,9 +125,13 @@ export class EncryptionEngine {
  * Errors
  * ================================ */
 
+/** Error raised when a core cryptographic operation cannot be completed safely. */
 export class CryptoError extends Error {
   cause?: unknown;
 
+  /** @param message Description of the failed cryptographic operation.
+   * @param cause Optional underlying error for diagnostics.
+   */
   constructor(message: string, cause?: unknown) {
     super(message);
     this.name = "CryptoError";

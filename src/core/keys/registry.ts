@@ -250,11 +250,16 @@ for (const definition of Object.values(KEY_ALGORITHMS_MUTABLE)) {
   Object.freeze(definition);
 }
 
+/** Immutable metadata for all known identifiers, including reserved and unsupported entries. */
 export const KEY_ALGORITHMS: Readonly<Record<KeyId, KeyAlgorithmDefinition>> =
   Object.freeze(KEY_ALGORITHMS_MUTABLE);
 
 const ORDER = Object.keys(KEY_ALGORITHMS) as KeyId[];
 
+/** Look up registry metadata without throwing for unknown or future identifiers.
+ * @param id Namespaced identifier to inspect.
+ * @returns Its definition, or `undefined` when the registry does not know it.
+ */
 export function getAlgorithm(id: string): KeyAlgorithmDefinition | undefined {
   return (KEY_ALGORITHMS as Record<string, KeyAlgorithmDefinition>)[id];
 }

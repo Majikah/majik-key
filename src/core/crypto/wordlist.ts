@@ -1,3 +1,4 @@
+/** BIP-39 wordlist identifiers supported by this package. */
 export type MnemonicLanguage =
   | "en"
   | "fr"
@@ -10,6 +11,7 @@ export type MnemonicLanguage =
   | "zh-cn"
   | "zh-tw";
 
+/** Lazy loaders for the supported BIP-39 wordlists; language data is loaded on demand. */
 export const WORDLISTS = {
   en: () => import("@scure/bip39/wordlists/english.js"),
   fr: () => import("@scure/bip39/wordlists/french.js"),

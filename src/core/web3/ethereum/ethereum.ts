@@ -19,6 +19,9 @@ import { bytesToHex } from "@noble/hashes/utils.js";
 import { MajikKeyError } from "../../error.js";
 import type { EthereumSignature } from "./types.js";
 
+/** Raw secp256k1 key material used by the experimental Ethereum helpers.
+ * `privateKey` is plaintext signing material and must be protected accordingly.
+ */
 export interface EthereumKeypairMaterial {
   /** 32-byte secp256k1 private key. */
   privateKey: Uint8Array;
@@ -58,6 +61,9 @@ export function ethereumAddressFromPublicKey(publicKey: Uint8Array): string {
   );
 }
 
+/** Export the private key as a `0x`-prefixed hexadecimal string.
+ * **Sensitive:** the returned string is plaintext wallet-import material.
+ */
 export function toEthereumPrivateKeyHex(
   material: EthereumKeypairMaterial,
 ): string {
@@ -102,6 +108,11 @@ export function signEthereumHash(
   };
 }
 
+/** Sign a message using the EIP-191 personal-message prefix and ECDSA.
+ * @param material Unlocked Ethereum keypair material.
+ * @param message UTF-8 text or raw message bytes.
+ * @returns Ethereum signature fields including recovery id and serialized form.
+ */
 export function signEthereumMessage(
   material: EthereumKeypairMaterial,
   message: string | Uint8Array,

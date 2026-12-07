@@ -1,8 +1,11 @@
+/** WebCrypto algorithm descriptor for X25519 key agreement. */
 export const KEY_ALGO = Object.freeze({ name: "ECDH", namedCurve: "X25519" } as const);
 
 // ── Salts ─────────────────────────────────────────────────────────────────────
 // Current names (MajikKey). Used for everything written by this version.
+/** Current account-vault salt label for newly written key data. */
 export const MAJIK_SALT = "MajikKeySalt";
+/** Current mnemonic-backup salt label for newly written backups. */
 export const MAJIK_MNEMONIC_SALT = "MajikKeyMnemonicSalt";
 
 /**
@@ -21,6 +24,7 @@ export const LEGACY_MAJIK_MNEMONIC_SALT = "MajikMessageMnemonicSalt";
  *   2 → MAJIK_MNEMONIC_SALT          (written by 0.8+)
  */
 export const BACKUP_SALT_VERSION = Object.freeze({ LEGACY: 1, CURRENT: 2 } as const);
+/** Union of supported mnemonic-backup salt generations. */
 export type BACKUP_SALT_VERSION = (typeof BACKUP_SALT_VERSION)[keyof typeof BACKUP_SALT_VERSION];
 
 /**
@@ -31,6 +35,10 @@ export type BACKUP_SALT_VERSION = (typeof BACKUP_SALT_VERSION)[keyof typeof BACK
  */
 export const BACKUP_SALT_WRITE_VERSION: BACKUP_SALT_VERSION = BACKUP_SALT_VERSION.CURRENT;
 
+/** Resolve a persisted backup salt-version value to its compatible salt label.
+ * @param v Recorded backup salt version; missing values map to the legacy generation.
+ * @throws {RangeError} If the version is unknown.
+ */
 export const backupSaltFor = (v: number | undefined): string => {
   switch (v) {
     case undefined:
@@ -60,6 +68,7 @@ export const KDF_VERSION = Object.freeze({
   ARGON2ID: 2, // current — all new accounts and re-encryptions
 } as const);
 
+/** Union of account KDF identifiers (legacy PBKDF2 and current Argon2id). */
 export type KDF_VERSION = (typeof KDF_VERSION)[keyof typeof KDF_VERSION];
 
 /** Argon2id parameters. */
@@ -78,6 +87,7 @@ export const ARGON2_PARAMS = Object.freeze({
   }),
 } as const);
 
+/** Type of the immutable purpose-specific Argon2id parameter records. */
 export type ARGON2_PARAMS = (typeof ARGON2_PARAMS)[keyof typeof ARGON2_PARAMS];
 
 /**

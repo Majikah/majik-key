@@ -12,6 +12,7 @@ export const BACKUP_FORMAT_VERSION = 1;
 /** Which artifact inside a parsed backup archive supplied the winning payload. */
 export type BackupSource = "png" | "json";
 
+/** Inputs used to validate and create a portable mnemonic backup document. */
 export interface CreateBackupParams {
   /** Either the full mnemonic string ("word1 word2 ...") or a pre-split word array. */
   seed: string | string[];
@@ -20,6 +21,7 @@ export interface CreateBackupParams {
   phrase?: string;
 }
 
+/** Optional settings accepted by the ZIP backup serializer (reserved for future use). */
 export interface ToZipOptions {
   /** Used only to build the human-facing filename hint (suggestedFileName); purely cosmetic. */
   label?: string;

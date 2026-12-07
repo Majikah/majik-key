@@ -31,6 +31,7 @@ export async function base64ToKey(
 }
 
 // utils/utilities.ts
+/** Encode a byte array as standard Base64 text. */
 export function arrayToBase64(data: Uint8Array): string {
   let binary = "";
   const bytes = data;
@@ -43,10 +44,12 @@ export function arrayToBase64(data: Uint8Array): string {
   return btoa(binary);
 }
 
+/** Decode Base64 text into a newly allocated byte array. */
 export function base64ToUint8Array(base64: string): Uint8Array {
   return new Uint8Array(base64ToArrayBuffer(base64));
 }
 
+/** Encode the contents of an ArrayBuffer as standard Base64 text. */
 export function arrayBufferToBase64(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer);
   let binary = "";
@@ -57,6 +60,7 @@ export function arrayBufferToBase64(buffer: ArrayBuffer): string {
   return btoa(binary);
 }
 
+/** Decode Base64 text into a newly allocated ArrayBuffer. */
 export function base64ToArrayBuffer(base64: string): ArrayBuffer {
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);
@@ -68,16 +72,19 @@ export function base64ToArrayBuffer(base64: string): ArrayBuffer {
   return bytes.buffer;
 }
 
+/** Decode Base64 text as UTF-8. */
 export function base64ToUtf8(base64: string): string {
   const buf = base64ToArrayBuffer(base64);
   return new TextDecoder().decode(new Uint8Array(buf));
 }
 
+/** Encode a UTF-8 string as standard Base64 text. */
 export function utf8ToBase64(str: string): string {
   const bytes = new TextEncoder().encode(str);
   return arrayBufferToBase64(bytes.buffer);
 }
 
+/** Concatenate two ArrayBuffers into a newly allocated buffer. */
 export function concatArrayBuffers(
   a: ArrayBuffer,
   b: ArrayBuffer,
@@ -88,6 +95,7 @@ export function concatArrayBuffers(
   return tmp.buffer;
 }
 
+/** Concatenate two byte arrays into a newly allocated Uint8Array. */
 export function concatUint8Arrays(a: Uint8Array, b: Uint8Array): Uint8Array {
   const out = new Uint8Array(a.byteLength + b.byteLength);
   out.set(a, 0);
@@ -121,6 +129,7 @@ export function jsonToSeed(json: MnemonicJSON): string {
   return seedArrayToString(json.seed);
 }
 
+/** Split a whitespace-separated mnemonic into normalized lowercase words. */
 export function seedStringToArray(seed: string): string[] {
   return seed
     .trim()

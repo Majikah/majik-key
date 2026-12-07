@@ -1,7 +1,9 @@
 import { MajikKeyError } from "../error.js";
 
+/** Maximum accepted size of a standalone keypair CBOR document (256 KiB). */
 export const MAX_KEYPAIR_CBOR_BYTES = 256 * 1024;
 
+/** Decoded standalone-keypair CBOR fields; private bytes are plaintext secret material. */
 export interface DecodedKeypairCBOR {
   id?: string;
   public: Uint8Array;
@@ -68,11 +70,14 @@ export function encodeKeypairCBOR(
   return new Uint8Array(out);
 }
 
+/** Minimal bounded CBOR reader for the fixed standalone-keypair data shape. */
 class CBORReader {
   private offset = 0;
 
+  /** @param bytes Complete encoded CBOR input to read. */
   constructor(private readonly bytes: Uint8Array) {}
 
+  /** Whether the reader has consumed the entire input. */
   get done(): boolean {
     return this.offset === this.bytes.length;
   }
@@ -124,10 +129,12 @@ class CBORReader {
     );
   }
 
+  /** Read the length of the next definite-length CBOR map. */
   readMapLength(): number {
     return this.readLength(5);
   }
 
+  /** Read the next CBOR text string, rejecting truncated or invalid UTF-8 data. */
   readText(): string {
     const length = this.readLength(3);
     if (length > this.bytes.length - this.offset) {
@@ -144,6 +151,7 @@ class CBORReader {
     }
   }
 
+  /** Read the next CBOR byte string and return a detached byte copy. */
   readBytes(): Uint8Array {
     const length = this.readLength(2);
     if (length > this.bytes.length - this.offset) {

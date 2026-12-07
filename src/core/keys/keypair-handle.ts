@@ -30,6 +30,7 @@ export type {
   MajikKeypairJSONInput,
 } from "./keypair-types.js";
 
+/** Accepted serialized or in-memory inputs for standalone keypair import. */
 export type MajikKeypairInput =
   | MajikKeypair
   | MajikKeypairJSON
@@ -39,7 +40,19 @@ export type MajikKeypairInput =
   | Uint8Array
   | ArrayBuffer;
 
+/**
+ * Live, read-through view of one keypair owned by a `MajikKey` account.
+ * Public metadata remains available while locked; private access is delegated
+ * to the owning account and fails after it is locked.
+ */
 export class MajikKeypair {
+  /**
+   * @param id Permanent namespaced algorithm identifier.
+   * @param readPublic Callback returning current public-key bytes.
+   * @param readPrivate Callback returning current secret bytes or throwing while locked.
+   * @param readUnlocked Callback reporting the owning account's lock state.
+   * @internal Instances are normally created by `MajikKey.getKeypair()`.
+   */
   constructor(
     readonly id: KeyId,
     private readonly readPublic: () => Uint8Array,
@@ -51,15 +64,19 @@ export class MajikKeypair {
   get algorithm(): KeyId {
     return this.id;
   }
+  /** Registry family (`classic`, `pq`, or `web3`) for this key. */
   get family(): KeyFamily {
     return KEY_ALGORITHMS[this.id].family;
   }
+  /** Registered purpose, such as `signature`, `kem`, or `wallet`. */
   get purpose(): KeyPurpose {
     return KEY_ALGORITHMS[this.id].purpose;
   }
+  /** Maturity status assigned by the key registry. */
   get status(): KeyStatus {
     return KEY_ALGORITHMS[this.id].status;
   }
+  /** Whether the owning account currently exposes secret bytes. */
   get isUnlocked(): boolean {
     return this.readUnlocked();
   }
@@ -67,6 +84,7 @@ export class MajikKeypair {
   get public(): Uint8Array {
     return this.readPublic();
   }
+  /** Base64-encoded public key. Safe to store or transmit. */
   get publicBase64(): string {
     return arrayToBase64(this.readPublic());
   }
@@ -191,6 +209,7 @@ export class MajikKeypair {
   }
 }
 
+/** Non-secret inventory item returned by `MajikKey.listKeys()`. */
 export interface KeyInfo {
   id: KeyId;
   family: KeyFamily;

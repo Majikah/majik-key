@@ -228,6 +228,11 @@ function extractZipEntryBounded(
   });
 }
 
+/**
+ * Validated in-memory backup document with JSON, PNG, and ZIP serializers.
+ * The `seed` and `seedPhrase` accessors expose the plaintext recovery phrase;
+ * treat this instance and every export as a credential-bearing secret.
+ */
 export class MajikKeyBackup {
   private constructor(private readonly data: Readonly<MnemonicJSON>) {}
 
@@ -422,26 +427,34 @@ export class MajikKeyBackup {
   // Instance accessors
   // ────────────────────────────────────────────────────────────────
 
+  /** Return a detached JSON-compatible backup document.
+   * **Sensitive:** includes the plaintext mnemonic word array.
+   */
   toJSON(): MnemonicJSON {
     return { ...this.data, seed: [...this.data.seed] };
   }
 
+  /** Encrypted mnemonic-verification backup blob used as the import identifier. */
   get id(): string {
     return this.data.id;
   }
 
+  /** Return a defensive copy of the plaintext BIP-39 mnemonic words. */
   get seed(): string[] {
     return [...this.data.seed];
   }
 
+  /** Return the plaintext BIP-39 mnemonic as a space-separated phrase. */
   get seedPhrase(): string {
     return this.data.seed.join(" ");
   }
 
+  /** BIP-39 wordlist language recorded in the backup, when present. */
   get language(): MnemonicLanguage | undefined {
     return this.data.language;
   }
 
+  /** Backup schema version; undefined represents the legacy unversioned form. */
   get formatVersion(): number | undefined {
     return this.data.version;
   }
@@ -450,6 +463,12 @@ export class MajikKeyBackup {
   // Instance serializers
   // ────────────────────────────────────────────────────────────────
 
+  /**
+   * Encode the backup as a MajikBytes PNG image.
+   * Requires the optional `@majikah/majik-bytes` peer dependency.
+   * @returns A PNG `Blob` containing the serialized backup.
+   * @throws {Error} If the optional package cannot be resolved or PNG encoding fails.
+   */
   async toPNG(): Promise<Blob> {
     const { MajikBytes } = await getMajikBytes();
     const base64 = utf8ToBase64(JSON.stringify(this.toJSON()));
@@ -457,7 +476,14 @@ export class MajikKeyBackup {
     return mbyte.toPNG();
   }
 
-  async toZIP(_opts: ToZipOptions = {}): Promise<Blob> {
+  /**
+   * Create a ZIP archive containing the backup JSON, PNG representation, and recovery notes.
+   * Requires the optional `jszip` and `@majikah/majik-bytes` peer dependencies.
+   * @param _opts Reserved for future archive options.
+   * @returns A compressed ZIP `Blob`.
+   * @throws {Error} If an optional package cannot be resolved or archive serialization fails.
+   */
+  async toZIP(_opts: ToZipOptions = {}) {
     const JSZip = await getJSZip();
 
     const json = this.toJSON();

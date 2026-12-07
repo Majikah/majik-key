@@ -96,6 +96,7 @@ function printField(stream: Stream, label: string, value: unknown): void {
   write(stream, prefix + String(value));
 }
 
+/** Print a human-readable command result and its visible fields to the selected stream. */
 export function printResult(result: CliResult, stream: Stream = "stdout"): void {
   if (!result.ok) {
     process.stderr.write(`✘ ${result.message}\n`);
@@ -109,10 +110,12 @@ export function printResult(result: CliResult, stream: Stream = "stdout"): void 
   }
 }
 
+/** Write a machine-readable CLI result as pretty-printed JSON to stdout. */
 export function printJsonResult(result: CliResult): void {
   process.stdout.write(JSON.stringify(result, null, 2) + "\n");
 }
 
+/** Print a failed command result to stderr or as a JSON error object on stdout. */
 export function printFailure(error: unknown, json = false): void {
   const message = errorMessage(error);
 
@@ -137,6 +140,7 @@ export function printWarning(lines: string[]): void {
   process.stderr.write(`${bar}\n\n`);
 }
 
+/** Display a recovery phrase with prominent one-time handling warnings. */
 export function printMnemonic(words: string[]): void {
   const columns = words.length > 12 ? 3 : 2;
   const rows = Math.ceil(words.length / columns);

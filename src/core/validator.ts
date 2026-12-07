@@ -10,7 +10,11 @@ const MAX_PASSPHRASE_CHARS = 4096;
 const MAX_LABEL_CHARS = 256;
 const VALID_MNEMONIC_WORD_COUNTS = new Set([12, 15, 18, 21, 24]);
 
+/** Shared input and serialized-boundary checks used by the public account API. */
 export class MajikKeyValidator {
+  /** Validate that a mnemonic is a non-empty BIP-39-sized word sequence.
+   * @throws {MajikKeyError} If the input is empty, oversized, or has an invalid word count.
+   */
   static validateMnemonic(mnemonic: string): void {
     if (!mnemonic || typeof mnemonic !== "string") {
       throw new MajikKeyError("Mnemonic must be a non-empty string");
@@ -32,6 +36,11 @@ export class MajikKeyValidator {
     }
   }
 
+  /** Validate a vault passphrase without changing or normalizing its contents.
+   * @param passphrase Candidate passphrase.
+   * @param fieldName Field label used in error messages.
+   * @throws {MajikKeyError} If the value is empty, whitespace-only, or oversized.
+   */
   static validatePassphrase(
     passphrase: string,
     fieldName = "Passphrase",
@@ -48,6 +57,9 @@ export class MajikKeyValidator {
     }
   }
 
+  /** Validate an optional human-readable account label.
+   * @throws {MajikKeyError} If the label is not a string or exceeds 256 characters.
+   */
   static validateLabel(label: string | undefined): void {
     if (label !== undefined && typeof label !== "string") {
       throw new MajikKeyError("Label must be a string if provided");
@@ -57,6 +69,9 @@ export class MajikKeyValidator {
     }
   }
 
+  /** Validate a bounded, non-empty account identifier string.
+   * @throws {MajikKeyError} If the id is empty, whitespace-only, or oversized.
+   */
   static validateId(id: string): void {
     if (!id || typeof id !== "string") {
       throw new MajikKeyError("ID must be a non-empty string");
@@ -195,6 +210,10 @@ export class MajikKeyValidator {
     return json as Record<string, unknown>;
   }
 
+  /** Validate a legacy flat account JSON object after safe boundary inspection.
+   * @returns The validated legacy account shape.
+   * @throws {MajikKeyError} If a required field or value is invalid.
+   */
   static validateJSON(json: unknown): MajikKeyJSON {
     const obj = this.validateObjectBoundary(json);
 
@@ -223,10 +242,18 @@ export class MajikKeyValidator {
     return obj as unknown as MajikKeyJSON;
   }
 
+  /** Throw an ordinary `Error` when a condition is not truthy.
+   * @param condition Value to assert.
+   * @param message Error message.
+   */
   static assert(condition: unknown, message: string): asserts condition {
     if (!condition) throw new Error(message);
   }
 
+  /** Assert that a value is a non-empty, non-whitespace string.
+   * @param value Value to validate.
+   * @param field Field name included in the error message.
+   */
   static assertString(value: unknown, field: string): asserts value is string {
     this.assert(
       typeof value === "string" && value.trim().length > 0,

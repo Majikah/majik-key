@@ -37,6 +37,9 @@ import { MajikKeyError } from "../../error.js";
 import { randomBytes } from "@noble/hashes/utils.js";
 import { BitcoinRawPublicKey } from "../../types.js";
 
+/** Raw secp256k1 key material returned by the experimental Bitcoin helpers.
+ * The private key is secret material; never log or persist it without encryption.
+ */
 export interface BitcoinKeypairMaterial {
   /** 32-byte secp256k1 private key. */
   privateKey: Uint8Array;
@@ -44,6 +47,7 @@ export interface BitcoinKeypairMaterial {
   publicKey: BitcoinRawPublicKey;
 }
 
+/** Select the Bitcoin HD-wallet path used when deriving key material. */
 export interface BitcoinDerivationOptions {
   /**
    * If true, derive the REAL BIP-84 mainnet path (SLIP-44 coin type 0) —

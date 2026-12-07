@@ -161,6 +161,11 @@ export type MajikKeyDerivedIdentity = MajikKeyIdentity & {
   encryptedBtcSecretKey?: ArrayBuffer;
 };
 
+/**
+ * Compact, JSON-safe identity projection for consumers that only need the
+ * account id, public X25519 key, fingerprint, and encrypted identity secret.
+ * `toSerializedIdentity()` requires an unlocked account for compatibility.
+ */
 export interface SerializedIdentity {
   id: string;
   publicKey: MajikKeyAddress;
@@ -214,6 +219,7 @@ export interface MajikKeyCreateOptions {
   deriveBitcoin?: boolean;
 }
 
+/** Options controlling backward-compatible fields in `MajikKey.toJSON()`. */
 export interface MajikKeyToJSONOptions {
   /**
    * Also write the pre-registry flat fields (`encryptedMlKemSecretKey`, …)
@@ -276,9 +282,11 @@ export class MajikKey {
 
   // ── Getters ─────────────────────────────────────────────────────────────────
 
+  /** Stable account identifier. For accounts created by this library it is the X25519 fingerprint. */
   get id(): MajikKeyFingerprint {
     return this.#id;
   }
+  /** Base64-encoded SHA-256 fingerprint of the account's X25519 public key. */
   get fingerprint(): MajikKeyFingerprint {
     return this.#fingerprint;
   }
@@ -286,30 +294,39 @@ export class MajikKey {
   get publicKey(): X25519RawKey {
     return { ...this.#publicKey, raw: this.#publicKey.raw.slice() };
   }
+  /** Base64-encoded X25519 public key. Safe to persist or share. */
   get publicKeyBase64(): MajikKeyAddress {
     return this.#publicKeyBase64;
   }
+  /** User-editable, non-secret account label. */
   get label(): string {
     return this.#label;
   }
+  /** BIP-39 wordlist language associated with this account. */
   get mnemonicLanguage(): MnemonicLanguage {
     return this.#mnemonicLanguage;
   }
+  /** Encrypted mnemonic-verification backup carried with the account. */
   get backup(): string {
     return this.#backup;
   }
+  /** Account creation timestamp, returned as a defensive `Date` copy. */
   get timestamp(): Date {
     return new Date(this.#timestamp.getTime());
   }
+  /** Version of the KDF profile used to protect this account's stored secrets. */
   get kdfVersion(): KDF_VERSION {
     return this.#kdfVersion;
   }
+  /** `true` when the account vault uses the current Argon2id KDF profile. */
   get isArgon2id(): boolean {
     return this.#kdfVersion === KDF_VERSION.ARGON2ID;
   }
+  /** `true` when private-key buffers are unavailable in the account's active store. */
   get isLocked(): boolean {
     return !this.#store.isUnlocked;
   }
+  /** `true` when the account currently holds decrypted private-key material. */
   get isUnlocked(): boolean {
     return this.#store.isUnlocked;
   }
@@ -338,6 +355,7 @@ export class MajikKey {
     );
   }
 
+  /** Returns `true` only when every requested key id is present (including derivable views). */
   hasKeys(ids: readonly KeyId[]): boolean {
     return ids.every((id) => this.hasKey(id));
   }
@@ -393,6 +411,7 @@ export class MajikKey {
   getPrivateKey(): X25519RawKey;
   /** Secret key bytes for `id`. Throws if locked or absent. ⚠️ Live key material. */
   getPrivateKey(id: KeyId): Uint8Array;
+  /** Shared implementation for the documented deprecated and key-id overloads above. */
   getPrivateKey(id?: KeyId): X25519RawKey | Uint8Array {
     if (id === undefined) return { raw: this._requireSecret(KeyId.X25519) };
     if (id === KeyId.SOL && this.#store.has(KeyId.ED25519))
@@ -971,6 +990,15 @@ export class MajikKey {
 
   // ── MnemonicJSON ─────────────────────────────────────────────────────────────
 
+  /**
+   * Export the recovery phrase as a portable `MnemonicJSON` object.
+   *
+   * **Sensitive:** the returned object contains the plaintext mnemonic and,
+   * when supplied, the plaintext passphrase. Requires an unlocked account.
+   *
+   * @param mnemonic Original BIP-39 recovery phrase for this account.
+   * @param passphrase Optional passphrase to carry in the export as plaintext.
+   */
   toMnemonicJSON(mnemonic: string, passphrase?: string): MnemonicJSON {
     if (this.isLocked)
       throw new MajikKeyError(
@@ -987,6 +1015,17 @@ export class MajikKey {
     };
   }
 
+  /**
+   * Re-create an account from a `MnemonicJSON` recovery export.
+   * The mnemonic is validated and used to derive a fresh encrypted vault;
+   * the account is returned unlocked. The `passphrase` argument is required
+   * even when the export also contains its optional plaintext `phrase` field.
+   *
+   * @param mnemonicJson Object or JSON string produced by `toMnemonicJSON()` / `MajikKeyBackup`.
+   * @param passphrase Passphrase for the new account vault.
+   * @param label Optional human-readable account label.
+   * @param options Optional mnemonic-language and additional-key selection.
+   */
   static async fromMnemonicJSON(
     mnemonicJson: MnemonicJSON | string,
     passphrase: string,
@@ -1121,12 +1160,26 @@ export class MajikKey {
 
   // ── UPDATE ───────────────────────────────────────────────────────────────────
 
+  /** Update the non-secret account label.
+   * @param newLabel New label (up to the validator's 256-character limit).
+   * @returns This account for method chaining.
+   */
   updateLabel(newLabel: string): this {
     MajikKeyValidator.validateLabel(newLabel);
     this.#label = newLabel || "";
     return this;
   }
 
+  /**
+   * Re-encrypt every stored private key under a new passphrase and fresh salt.
+   * The operation requires an unlocked account and commits only after all
+   * existing encrypted entries have been successfully re-sealed.
+   *
+   * @param currentPassphrase Current vault passphrase.
+   * @param newPassphrase Replacement vault passphrase.
+   * @returns This account, still unlocked.
+   * @throws {MajikKeyError} If the account is locked, validation fails, or re-encryption fails.
+   */
   async updatePassphrase(
     currentPassphrase: string,
     newPassphrase: string,
@@ -1460,6 +1513,12 @@ export class MajikKey {
 
   // ── LOCK / UNLOCK ────────────────────────────────────────────────────────────
 
+  /**
+   * Lock the account and zeroize store-owned secret buffers where the runtime permits.
+   * Existing live key handles immediately stop exposing private material.
+   * This does not guarantee forensic erasure of all historical JavaScript copies.
+   * @returns This account for method chaining.
+   */
   lock(): this {
     this.#store.lock();
     if (this.#solanaKeypairMaterial) {
@@ -1511,6 +1570,12 @@ export class MajikKey {
     }
   }
 
+  /**
+   * Check whether a passphrase can authenticate the encrypted identity key.
+   * Does not unlock the account or retain decrypted key material.
+   * @param passphrase Candidate vault passphrase.
+   * @returns `true` when the passphrase authenticates the account; otherwise `false`.
+   */
   async verify(passphrase: string): Promise<boolean> {
     try {
       const salt = new Uint8Array(base64ToArrayBuffer(this.#salt));
@@ -1693,12 +1758,27 @@ export class MajikKey {
     return MajikKeyMJKKEY.fromJSON(this.toJSON({ legacy: false })).toBytes();
   }
 
+  /** Serialize the safe-at-rest account representation to JSON text.
+   * @param pretty Set to `true` for indented, human-readable JSON.
+   * @returns JSON containing encrypted private-key material, never raw private keys.
+   */
+  /** Serialize the safe-at-rest account representation as JSON text.
+   * @param pretty Set to `true` to indent the output for human readability.
+   * @returns JSON text containing encrypted secret material, never raw private keys.
+   */
   toString(pretty = false): string {
     return JSON.stringify(this.toJSON(), null, pretty ? 2 : 0);
   }
 
   // ── UTILITY ──────────────────────────────────────────────────────────────────
 
+  /**
+   * Generate a cryptographically random BIP-39 recovery phrase.
+   * @param strength Entropy strength: `128` produces 12 words; `256` produces 24.
+   * @param language BIP-39 wordlist language (defaults to English).
+   * @returns The generated mnemonic phrase.
+   * @throws {MajikKeyError} If the strength or language is unsupported.
+   */
   static async generateMnemonic(
     strength: 128 | 256 = 128,
     language: MnemonicLanguage = "en",
@@ -1711,6 +1791,13 @@ export class MajikKey {
     return bip39GenerateMnemonic(wordlist, strength);
   }
 
+  /**
+   * Check the basic mnemonic input shape (non-empty text and an allowed BIP-39 word count).
+   * This helper does not load a wordlist or verify the checksum; account creation
+   * and import perform full language-specific BIP-39 validation.
+   * @param mnemonic Candidate recovery phrase.
+   * @returns `true` when the basic shape is acceptable; otherwise `false`.
+   */
   static validateMnemonic(mnemonic: string): boolean {
     try {
       MajikKeyValidator.validateMnemonic(mnemonic);
@@ -1735,6 +1822,7 @@ export class MajikKey {
     ContactClass: new (data: MajikContactData<TMeta>) => TContact,
     initialMeta?: Partial<TMeta>,
   ): TContact;
+  /** Shared implementation for the default and custom-contact overloads above. */
   toContact(arg1?: unknown, arg2?: unknown): MajikContact<any> {
     const ContactClass = (
       typeof arg1 === "function" ? arg1 : MajikContact
@@ -1758,6 +1846,13 @@ export class MajikKey {
     });
   }
 
+  /**
+   * Create the legacy in-memory identity bundle expected by older Majikah consumers.
+   * **Sensitive:** includes raw secret key references/copies. Prefer the key registry
+   * APIs in new integrations. Requires an unlocked account.
+   * @returns The compatibility identity bundle.
+   * @throws {MajikKeyError} If the account is locked.
+   */
   toKeyIdentity(): MajikKeyIdentity {
     if (this.isLocked)
       throw new MajikKeyError(
@@ -1783,6 +1878,11 @@ export class MajikKey {
     };
   }
 
+  /**
+   * Create the legacy serialized identity projection for compatible consumers.
+   * Requires an unlocked account for compatibility with the historical API.
+   * @returns A JSON-safe object containing public identity data and encrypted X25519 material.
+   */
   toSerializedIdentity(): SerializedIdentity {
     if (this.isLocked)
       throw new MajikKeyError(
@@ -1799,6 +1899,13 @@ export class MajikKey {
     };
   }
 
+  /**
+   * Build the Majik Message device identity associated with a validated MajikUser.
+   * @param user User identity that will own the device key.
+   * @param options Optional display label and restricted-device flag.
+   * @returns A validated `MajikMessageIdentity` instance.
+   * @throws If the user is invalid or identity creation fails.
+   */
   async toMajikMessageIdentity(
     user: MajikUser,
     options?: { label?: string; restricted?: boolean },
@@ -1815,6 +1922,14 @@ export class MajikKey {
 
   // ── BACKUP ───────────────────────────────────────────────────────────────────
 
+  /**
+   * Create a mnemonic-encrypted recovery backup for this account.
+   * Requires an unlocked account and the original mnemonic; the resulting
+   * string is encrypted and can be imported with `importFromMnemonicBackup()`.
+   * @param mnemonic Original BIP-39 recovery phrase.
+   * @returns Serialized encrypted backup.
+   * @throws {MajikKeyError} If the account is locked or the mnemonic is invalid.
+   */
   async exportMnemonicBackup(mnemonic: string): Promise<string> {
     if (this.isLocked)
       throw new MajikKeyError("MajikKey must be unlocked to export backup");

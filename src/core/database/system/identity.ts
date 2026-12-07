@@ -28,6 +28,7 @@ function sha256(input: string): string {
   return arrayToBase64(hashed);
 }
 
+/** JSON serialization shape for a Majik Message device identity. */
 export interface MajikMessageIdentityJSON {
   id: string;
   user_id: string;
@@ -42,6 +43,10 @@ export interface MajikMessageIdentityJSON {
 /**
  * MajikMessageIdentity
  * Immutable identity container with integrity verification
+ */
+/**
+ * Immutable, integrity-checked device identity used by Majik Message.
+ * Created from a validated `MajikUser` and a serialized Majik contact.
  */
 export class MajikMessageIdentity {
   // 🔒 Private backing fields
@@ -97,7 +102,14 @@ export class MajikMessageIdentity {
   // ─────────────────────────────
 
   /**
-   * Create a new immutable identity from MajikUser
+   * Create a device identity from a validated MajikUser and serialized Majik contact.
+   * The contact public key and account identifiers are bound into the integrity hash.
+   *
+   * @param user Validated MajikUser that owns the device identity.
+   * @param account Serialized public contact associated with the MajikKey account.
+   * @param options Optional label override and restricted-device flag.
+   * @returns A new immutable identity record.
+   * @throws {Error} If the user or required public contact fields are invalid.
    */
   static create(
     user: MajikUser,
@@ -140,30 +152,37 @@ export class MajikMessageIdentity {
   // Getters (safe, read-only)
   // ─────────────────────────────
 
+  /** Stable identity record identifier. */
   get id(): string {
     return this._id;
   }
 
+  /** Identifier of the MajikUser associated with this device identity. */
   get userID(): string {
     return this._userId;
   }
 
+  /** Base64-encoded public identity key. */
   get publicKey(): string {
     return this._publicKey;
   }
 
+  /** Integrity hash computed from the immutable identity fields. */
   get phash(): string {
     return this._phash;
   }
 
+  /** Mutable user-facing device label. */
   get label(): string {
     return this._label;
   }
 
+  /** ISO 8601 creation timestamp. */
   get timestamp(): string {
     return this._timestamp;
   }
 
+  /** Whether the device identity is marked as restricted. */
   get restricted(): boolean {
     return this._restricted;
   }
@@ -172,9 +191,7 @@ export class MajikMessageIdentity {
   // Mutators (restricted)
   // ─────────────────────────────
 
-  /**
-   * Only mutable field
-   */
+  /** Update the user-facing label; it is not part of the immutable identity hash. */
   set label(label: string) {
     assertString(label, "label");
     this._label = label;
@@ -184,17 +201,12 @@ export class MajikMessageIdentity {
   // Identity checks
   // ─────────────────────────────
 
-  /**
-   * Returns true if identity is restricted
-   */
+  /** Return whether this device identity is marked as restricted. */
   isRestricted(): boolean {
     return this._restricted === true;
   }
 
-  /**
-   * Verify identity integrity
-   * Detects tampering of id/public_key
-   */
+  /** Verify the stored integrity hash over the immutable user, identity, and public-key fields. */
   validateIntegrity(): boolean {
     const expected = sha256(
       `${this._userId}:${this._publicKey}:${this._id}:${this._mlKey}`,
@@ -202,9 +214,7 @@ export class MajikMessageIdentity {
     return expected === this._phash;
   }
 
-  /**
-   * Explicit verification helper
-   */
+  /** Check whether this identity's integrity hash matches the supplied user id and public key. */
   matches(userId: string, publicKey: string): boolean {
     assertString(userId, "userId");
     assertString(publicKey, "publicKey");
@@ -217,6 +227,7 @@ export class MajikMessageIdentity {
   // Serialization
   // ─────────────────────────────
 
+  /** Serialize the identity into its JSON-compatible wire shape. */
   toJSON(): MajikMessageIdentityJSON {
     return {
       id: this._id,
@@ -230,6 +241,7 @@ export class MajikMessageIdentity {
     };
   }
 
+  /** Reconstruct an identity from JSON after validating its fields and integrity hash. */
   static fromJSON(
     json: string | MajikMessageIdentityJSON,
   ): MajikMessageIdentity {

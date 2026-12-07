@@ -39,12 +39,15 @@ import { HDKey } from "@scure/bip32";
 import { MajikKeyError } from "../error.js";
 import { KeyId } from "./key-id.js";
 
+/** Raw public/secret byte pair produced by one registered algorithm implementation. */
 export interface DerivedKeypair {
   publicKey: Uint8Array;
   secretKey: Uint8Array;
 }
+/** Deterministic key derivation adapter for one stored algorithm id. */
 export interface KeyImpl {
   id: KeyId;
+  /** Derive the keypair from the BIP-39 seed or algorithm-specific HKDF expansion. */
   derive(seed64: Uint8Array): DerivedKeypair;
 }
 
@@ -246,6 +249,7 @@ for (const implementation of Object.values(KEY_IMPLS_MUTABLE)) {
   if (implementation) Object.freeze(implementation);
 }
 
+/** Frozen derivation implementations available for stored key identifiers. */
 export const KEY_IMPLS: Readonly<Partial<Record<KeyId, KeyImpl>>> =
   Object.freeze(KEY_IMPLS_MUTABLE);
 

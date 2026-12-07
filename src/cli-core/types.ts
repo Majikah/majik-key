@@ -38,10 +38,12 @@ export interface SaveFormatOptions {
   registryOnly: boolean;
 }
 
+/** Shared flag controlling machine-readable JSON output. */
 export interface JsonOption {
   json: boolean;
 }
 
+/** Common options for creating a new account from a phrase or generated entropy. */
 export interface NewKeyOptions
   extends WriteOptions,
     SaveFormatOptions,
@@ -58,6 +60,7 @@ export interface NewKeyOptions
   mnemonicOut?: boolean | string;
 }
 
+/** Options parsed for the `generate` CLI command. */
 export interface GenerateCliOptions extends NewKeyOptions {
   /** Mnemonic length in words: 12 or 24. */
   size: number;
@@ -65,40 +68,48 @@ export interface GenerateCliOptions extends NewKeyOptions {
   skipConfirm: boolean;
 }
 
+/** Options parsed for the `create` command, which uses a caller-supplied recovery phrase. */
 export interface CreateCliOptions extends NewKeyOptions {
   /** Plain-text mnemonic file or MnemonicJSON file. Otherwise: env var, then hidden prompt. */
   mnemonicFile?: string;
 }
 
+/** Options parsed for importing and re-encrypting a mnemonic backup. */
 export interface ImportCliOptions extends NewKeyOptions {
   /** Mnemonic backup: .json, .png or .zip. */
   backup: string;
 }
 
+/** Options parsed for the non-secret account `info` command. */
 export interface InfoCliOptions extends JsonOption {
   input: string;
 }
 
+/** Options parsed for listing account keys or the algorithms supported by this version. */
 export interface KeysCliOptions extends JsonOption {
   input?: string;
   supported: boolean;
   full: boolean;
 }
 
+/** Options parsed for checking an existing account passphrase. */
 export interface VerifyCliOptions extends PassphraseSourceOptions, JsonOption {
   input: string;
 }
 
+/** Options parsed for reading or updating an account label. */
 export interface LabelCliOptions extends WriteOptions, JsonOption {
   input: string;
   /** When omitted, the current label is reported and nothing is written. */
   label?: string;
 }
 
+/** Options parsed for re-encrypting an account under a replacement passphrase. */
 export interface PassphraseCliOptions extends WriteOptions, JsonOption {
   input: string;
 }
 
+/** Options parsed for migrating a legacy PBKDF2 account to Argon2id. */
 export interface MigrateCliOptions
   extends WriteOptions,
     PassphraseSourceOptions,
@@ -106,20 +117,24 @@ export interface MigrateCliOptions
   input: string;
 }
 
+/** Options parsed for adding deterministically derived keys to an existing account. */
 export interface AddKeysCliOptions extends WriteOptions, JsonOption {
   input: string;
   keys: string[];
   mnemonicFile?: string;
 }
 
+/** Output formats supported by the CLI recovery-backup command. */
 export type BackupFormat = "json" | "png" | "zip";
 
+/** Options parsed for exporting a mnemonic recovery backup. */
 export interface BackupCliOptions extends WriteOptions, JsonOption {
   input: string;
   format: BackupFormat;
   mnemonicFile?: string;
 }
 
+/** Options parsed for exporting account JSON, public contact JSON, or stdout data. */
 export interface ExportCliOptions
   extends WriteOptions,
     SaveFormatOptions,

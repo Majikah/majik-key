@@ -29,6 +29,11 @@ import type { KeyId as KeyIdType } from "./key-id.js";
 import { enableableKeyIds, getAlgorithm } from "./registry.js";
 import type { MajikKeypairJSONInput } from "./keypair-types.js";
 
+/**
+ * Canonical, registry-validated standalone keypair material.
+ * Both byte arrays are detached; `privateKey` contains plaintext secret bytes
+ * and must be zeroized by the caller when no longer needed.
+ */
 export interface ValidatedKeypairMaterial {
   id: KeyIdType;
   publicKey: Uint8Array;

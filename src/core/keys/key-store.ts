@@ -29,6 +29,10 @@ import { KEY_ALGORITHMS, getAlgorithm, knownKeyIds } from "./registry.js";
 import type { DerivedKeypair } from "./key-impls.js";
 import type { KeyDerivation, KeyEntryJSON } from "./types.js";
 
+/**
+ * Internal key-store record. `publicKey` and encrypted bytes are owned by the
+ * store; `secretKey` exists only while unlocked and is wiped on lock.
+ */
 export interface KeySlot {
   id: KeyId;
   publicKey: Uint8Array;
@@ -350,6 +354,12 @@ function copySlotForAdmission(input: unknown): KeySlot {
   };
 }
 
+/**
+ * Runtime-private vault for stored key slots. Handles atomic unlock/lock,
+ * validation, authenticated encryption, and compatibility serialization.
+ * This is a low-level building block; applications should normally use
+ * `MajikKey` rather than manipulate a store directly.
+ */
 export class KeyStore {
   readonly #slots = new Map<KeyId, KeySlot>();
   /** Entries whose id this library version doesn't know. Preserved verbatim. */
@@ -357,6 +367,11 @@ export class KeyStore {
   #unlocked = false;
 
   // ── crypto primitives (same on-disk format as every blob since v1) ────────
+  /** Encrypt plaintext with AES-256-GCM and prepend a fresh 12-byte IV.
+   * @param aesKey 32-byte AES key derived from the vault KDF.
+   * @param plaintext Secret bytes to encrypt.
+   * @returns A detached `IV || ciphertext || tag` buffer owned by the caller.
+   */
   static seal(aesKey: Uint8Array, plaintext: Uint8Array): Uint8Array {
     const iv = generateRandomBytes(IV_LENGTH);
     let ciphertext: Uint8Array | undefined;
@@ -372,6 +387,13 @@ export class KeyStore {
     }
   }
 
+  /** Authenticate and decrypt an AES-256-GCM blob.
+   * @param aesKey 32-byte vault AES key.
+   * @param blob Encrypted bytes in `IV || ciphertext || tag` format.
+   * @param label Human-readable label included in validation errors.
+   * @returns Newly allocated plaintext bytes; caller must zeroize when finished.
+   * @throws {MajikKeyError} If framing is invalid or authentication fails.
+   */
   static open(aesKey: Uint8Array, blob: Uint8Array, label: string): Uint8Array {
     if (!(blob instanceof Uint8Array) || blob.length < IV_LENGTH + 16) {
       throw new MajikKeyError(`Invalid encrypted blob for ${label}`);
@@ -667,15 +689,19 @@ export class KeyStore {
 
   // ── queries ───────────────────────────────────────────────────────────────
 
+  /** Whether secret buffers are currently retained by the store. */
   get isUnlocked(): boolean {
     return this.#unlocked;
   }
+  /** Check whether a stored slot exists for an id. */
   has(id: string): boolean {
     return this.#slots.has(id as KeyId);
   }
+  /** Check whether every requested id has a stored slot. */
   hasAll(ids: readonly string[]): boolean {
     return ids.every((i) => this.has(i));
   }
+  /** Return requested ids for which no stored slot exists. */
   missing(ids: readonly KeyId[]): KeyId[] {
     return ids.filter((i) => !this.#slots.has(i));
   }
@@ -683,6 +709,7 @@ export class KeyStore {
   ids(): KeyId[] {
     return knownKeyIds().filter((id) => this.#slots.has(id));
   }
+  /** `true` when an unknown/future registry entry carries encrypted secret bytes. */
   get hasOpaqueSecrets(): boolean {
     return this.#opaque.some((e) => !!e.encryptedSecretKey);
   }
@@ -696,12 +723,19 @@ export class KeyStore {
     return slot ? cloneSlot(slot) : undefined;
   }
 
+  /** Return a detached copy of a stored public key.
+   * @throws {MajikKeyError} If the id is not stored.
+   */
   getPublicKey(id: string): Uint8Array {
     const s = this.#slots.get(id as KeyId);
     if (!s) throw new MajikKeyError(`No "${id}" key on this account`);
     return s.publicKey.slice();
   }
 
+  /** Return the live store-owned secret for an unlocked stored key.
+   * Callers must treat the returned bytes as read-only; `lock()` wipes this buffer.
+   * @throws {MajikKeyError} If the key is absent or the store is locked.
+   */
   getSecretKey(id: string): Uint8Array {
     const s = this.#slots.get(id as KeyId);
     if (!s) throw new MajikKeyError(`No "${id}" key on this account`);
@@ -828,6 +862,7 @@ export class KeyStore {
     this.#unlocked = true;
   }
 
+  /** Zeroize every store-owned secret buffer and transition to the locked state. */
   lock(): void {
     for (const s of this.#slots.values()) {
       zero(s.secretKey);
@@ -889,6 +924,7 @@ export class KeyStore {
     }
   }
 
+  /** Atomically replace every encrypted slot with a fully validated resealed blob set. */
   commitReseal(blobs: ReadonlyMap<KeyId, Uint8Array>): void {
     const expected = [...this.#slots.values()]
       .filter((slot) => !!slot.encryptedSecretKey)
@@ -960,6 +996,7 @@ export class KeyStore {
 
   // ── serialization ─────────────────────────────────────────────────────────
 
+  /** Serialize known entries plus detached opaque future entries for registry JSON. */
   toEntries(): KeyEntryJSON[] {
     const known = this.ids().map((id): KeyEntryJSON => {
       const s = this.#slots.get(id)!;

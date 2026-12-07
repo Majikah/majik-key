@@ -10,16 +10,25 @@ export type MajikKeyAddress = string;
 /** Base64-encoded SHA-256 digest of a MajikKey's X25519 public key. Doubles as the account `id`. */
 export type MajikKeyFingerprint = string;
 
+/** Base64-encoded Ed25519 public-key bytes used in the legacy flat account JSON shape. */
 export type ED25519PublicKey = string;
+/** Base64-encoded ML-KEM-768 public-key bytes used in the legacy flat account JSON shape. */
 export type MLKEM768PublicKey = string;
+/** Base64-encoded ML-DSA-87 public-key bytes used in the legacy flat account JSON shape. */
 export type MLDSA87PublicKey = string;
+/** Base64-encoded Bitcoin public-key bytes for legacy Web3 account fields. */
 export type BitcoinPublicKey = string;
 
+/** Raw Ed25519 public-key bytes. */
 export type ED25519RawPublicKey = Uint8Array;
+/** Raw ML-KEM-768 public-key bytes. */
 export type MLKEM768RawPublicKey = Uint8Array;
+/** Raw ML-DSA-87 public-key bytes. */
 export type MLDSA87RawPublicKey = Uint8Array;
+/** Raw Bitcoin public-key bytes (compressed secp256k1 form in the current Web3 adapter). */
 export type BitcoinRawPublicKey = Uint8Array;
 
+/** Wrapper for raw X25519 public or private key bytes used by compatibility APIs. */
 export interface X25519RawKey {
   raw: Uint8Array;
 }
