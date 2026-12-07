@@ -717,14 +717,22 @@ export class KeyStore {
     return s.secretKey;
   }
 
-  /** Non-throwing: the live raw secret while unlocked, if the slot has one. */
+  /**
+   * Non-throwing access to the live store-owned secret while unlocked.
+   * This is intentionally a mutable reference so lock() can zero the same
+   * allocation; callers MUST treat it as read-only.
+   */
   peekSecretKey(id: string): Uint8Array | undefined {
     return this.#unlocked ? this.#slots.get(id as KeyId)?.secretKey : undefined;
   }
 
   /**
    * Install raw secrets onto existing slots and mark the store unlocked
-   * (fromDangerousJSON). Every id must already have a slot.
+   * (fromDangerousJSON). Every id must already have a slot, and every slot
+   * with encrypted material must receive its corresponding raw secret.
+   *
+   * The store validates and retains detached copies. The caller keeps ownership
+   * of the supplied buffers and MUST zero them after this call.
    */
   attachSecrets(secrets: ReadonlyMap<string, Uint8Array>): void {
     const staged = new Map<KeyId, Uint8Array>();
