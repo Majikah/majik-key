@@ -102,6 +102,7 @@ import {
 } from "./core/keys/registry.js";
 import { deriveKeys } from "./core/keys/key-impls.js";
 import { KeyStore, KeySlot } from "./core/keys/key-store.js";
+import { validateKeypairInput } from "./core/keys/keypair-validator.js";
 import { KeyInfo, MajikKeypair } from "./core/keys/keypair-handle.js";
 import type { MajikKeypairInput } from "./core/keys/keypair-handle.js";
 import { MajikKeyMJKKEY } from "./majik-key-mjkkey.js";
@@ -438,7 +439,10 @@ export class MajikKey {
       );
     }
 
-    return secret;
+    // peekSecretKey() is intentionally a detached snapshot. The long-lived
+    // account API exposes its live buffer only through getSecretKey().
+    secureFill.call(secret, 0);
+    return this._store.getSecretKey(id);
   }
 
   // ── Deprecated per-algorithm getters (wrappers over the registry) ───────────
@@ -746,8 +750,13 @@ export class MajikKey {
       );
 
     const secretKeys: Record<string, string> = {};
-    for (const [id, secret] of this._store.exportSecrets())
-      secretKeys[id] = arrayToBase64(secret);
+    const exportedSecrets = this._store.exportSecrets();
+    try {
+      for (const [id, secret] of exportedSecrets)
+        secretKeys[id] = arrayToBase64(secret);
+    } finally {
+      for (const secret of exportedSecrets.values()) secureFill.call(secret, 0);
+    }
 
     const s = (id: KeyId) => this._store.getSecretKey(id);
     return {
@@ -1376,14 +1385,26 @@ export class MajikKey {
         salt,
         this._kdfVersion,
       );
+      let plaintext: Uint8Array | undefined;
+      let validated: ReturnType<typeof validateKeypairInput> | undefined;
       try {
-        KeyStore.open(
+        plaintext = KeyStore.open(
           key,
           this._store.slot(KeyId.X25519)!.encryptedSecretKey!,
           "private key",
         );
+        validated = validateKeypairInput({
+          id: KeyId.X25519,
+          public: this._store.getPublicKey(KeyId.X25519),
+          private: plaintext,
+        });
         return true;
       } finally {
+        if (validated) {
+          secureFill.call(validated.publicKey, 0);
+          secureFill.call(validated.privateKey, 0);
+        }
+        if (plaintext) secureFill.call(plaintext, 0);
         secureFill.call(key, 0);
       }
     } catch {
