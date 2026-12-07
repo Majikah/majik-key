@@ -73,9 +73,9 @@ describe("KeyStore", () => {
     }
 
     // The store factory uses a pinned mnemonic, so a second factory call would
-    // produce the same keypairs. Corrupt one same-length secret to create a
-    // genuine public/private mismatch while keeping the rest of the fixture valid.
-    unrelated.get(KeyId.X25519)![0] ^= 0x01;
+    // produce the same keypairs. X25519 clamps the low three bits of byte 0;
+    // flip a bit in byte 1 to create a genuine public/private mismatch.
+    unrelated.get(KeyId.X25519)![1] ^= 0x01;
 
     expect(() => locked.attachSecrets(unrelated)).toThrow(/does not match namespace/);
     expect(locked.isUnlocked).toBe(false);
