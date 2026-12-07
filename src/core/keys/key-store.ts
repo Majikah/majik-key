@@ -455,10 +455,14 @@ export class KeyStore {
   get hasOpaqueSecrets(): boolean {
     return this.opaque.some((e) => !!e.encryptedSecretKey);
   }
-  /** Return a detached slot snapshot. Mutating it never changes the store. */
+  /** Return detached public/ciphertext metadata. Secret bytes use getSecretKey(). */
   slot(id: KeyId): KeySlot | undefined {
     const slot = this.slots.get(id);
-    return slot ? cloneSlot(slot) : undefined;
+    if (!slot) return undefined;
+    const view = cloneSlot(slot);
+    zero(view.secretKey);
+    view.secretKey = undefined;
+    return view;
   }
 
   getPublicKey(id: string): Uint8Array {
