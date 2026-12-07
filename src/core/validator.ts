@@ -124,7 +124,7 @@ export class MajikKeyValidator {
       const value = descriptors[field]?.value;
       if (value !== undefined && (
         typeof value !== "string" ||
-        value.length === 0 ||
+        (value.length === 0 && field !== "label") ||
         value.length > maxLength
       )) {
         throw new MajikKeyError(
