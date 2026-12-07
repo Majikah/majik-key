@@ -566,6 +566,22 @@ describe("MajikKey — hardening / adversarial coverage", () => {
       expect(arrayToBase64(key.publicKey.raw)).toBe(before);
     });
 
+    it("keeps account state in runtime-private fields and returns a detached timestamp", () => {
+      const key = MajikKey.fromJSON(coreKey.toJSON());
+      const timestamp = key.timestamp;
+      const originalTimestamp = timestamp.getTime();
+
+      timestamp.setTime(0);
+
+      expect(key.timestamp.getTime()).toBe(originalTimestamp);
+      expect((key as any)._store).toBeUndefined();
+      expect((key as any)._publicKey).toBeUndefined();
+      expect((key as any)._publicKeyBase64).toBeUndefined();
+      expect((key as any)._salt).toBeUndefined();
+      expect((key as any)._kdfVersion).toBeUndefined();
+      expect((key as any)._solanaKeypairMaterial).toBeUndefined();
+    });
+
     it("rejects a fingerprint that does not bind to the X25519 public key", () => {
       const json: any = clone(coreKey.toJSON({ legacy: false }));
       json.fingerprint = arrayToBase64(new Uint8Array(32).fill(0xA5));
