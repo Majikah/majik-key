@@ -44,8 +44,8 @@ jobs:
       - name: Type Check
         run: npm run typecheck --if-present
 
-      - name: Lint
-        run: npm run lint --if-present
+      - name: Security Lint
+        run: npm run lint
 
       - name: Test
         run: npm test --if-present
