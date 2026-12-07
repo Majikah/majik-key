@@ -37,6 +37,25 @@ the output. Changing any of those parameters requires a new profile identifier,
 a migration plan, and test vectors. Do not silently update the parameters behind
 an existing KDF version.
 
+## Runtime state and KDF profile invariants
+
+The key registry, derivation implementations, algorithm identifiers, KDF profile
+records, and MJKKEY magic bytes are immutable at runtime. Account-private
+material and the KeyStore slot map use JavaScript runtime-private fields;
+TypeScript's compile-time-only private modifier is not sufficient for
+cryptographic state.
+
+Slot and public-key inspection APIs return detached snapshots. APIs explicitly
+named for secret access (such as getSecretKey(), peekSecretKey(), and
+exportSecrets()) expose sensitive bytes by design; callers must not mutate
+live secret references and must zero any exported copies they own.
+
+KDF profiles are purpose-specific and immutable. Vault and mnemonic-backup
+profiles have separate parameter records even when they share a KDF version
+number. Memory, iterations, parallelism, output length, salt construction, and
+algorithm together form the profile. A parameter change requires a new profile
+identifier, compatibility reader, migration path, and known-answer vectors.
+
 ## Post-quantum and hybrid boundaries
 
 The presence of ML-KEM, ML-DSA, or SLH-DSA key material does not make an
