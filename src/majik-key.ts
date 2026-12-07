@@ -1872,7 +1872,8 @@ export class MajikKey {
         typeof parsed.ciphertext !== "string" ||
         typeof parsed.publicKey !== "string" ||
         typeof parsed.fingerprint !== "string" ||
-        (parsed.id !== undefined && typeof parsed.id !== "string")
+        (parsed.id !== undefined &&
+          (typeof parsed.id !== "string" || parsed.id.length > 256))
       ) {
         throw new MajikKeyError("Invalid backup format");
       }
