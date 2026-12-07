@@ -4,6 +4,7 @@ import { hash } from "@stablelib/sha256";
 import { KeyId } from "../../src/core/keys/key-id";
 import { deriveKeys } from "../../src/core/keys/key-impls";
 import { KeyStore } from "../../src/core/keys/key-store";
+import { KEY_ALGORITHMS } from "../../src/core/keys/registry";
 import V from "../../vectors/legacy-v1.vectors.json";
 
 const b64 = (u: Uint8Array) => Buffer.from(u).toString("base64");
@@ -96,6 +97,100 @@ describe("KeyStore", () => {
     );
     expect(b.isUnlocked).toBe(false);
     for (const id of IDS) expect(() => b.getSecretKey(id)).toThrow(/locked/);
+  });
+
+  it("returns detached slot snapshots without exposing internal secrets", () => {
+    const store = fresh(rnd());
+    const before = JSON.stringify(store.toEntries());
+    const snapshot = store.slot(KeyId.X25519)!;
+
+    expect(snapshot.secretKey).toBeUndefined();
+    snapshot.publicKey.fill(0);
+    snapshot.encryptedSecretKey!.fill(0);
+    snapshot.derivation.scheme = "attacker-controlled";
+
+    expect(JSON.stringify(store.toEntries())).toBe(before);
+    expect(store.getSecretKey(KeyId.X25519)).toHaveLength(32);
+  });
+
+  it("copies caller-owned keypairs when constructing from derived material", () => {
+    const aes = rnd();
+    const seed = new Uint8Array(mnemonicToSeedSync(V.mnemonic));
+    const derived = deriveKeys(seed, IDS);
+    const x25519 = derived.get(KeyId.X25519)!;
+    const expectedPublic = x25519.publicKey.slice();
+    const expectedSecret = x25519.secretKey.slice();
+
+    const store = KeyStore.fromDerived(derived, aes);
+    x25519.publicKey.fill(0);
+    x25519.secretKey.fill(0);
+
+    expect(store.getPublicKey(KeyId.X25519)).toEqual(expectedPublic);
+    expect(store.getSecretKey(KeyId.X25519)).toEqual(expectedSecret);
+
+    store.lock();
+    expectedPublic.fill(0);
+    expectedSecret.fill(0);
+    for (const pair of derived.values()) {
+      pair.publicKey.fill(0);
+      pair.secretKey.fill(0);
+    }
+    seed.fill(0);
+  });
+
+  it("copies and validates slots admitted through add()", () => {
+    const aes = rnd();
+    const seed = new Uint8Array(mnemonicToSeedSync(V.mnemonic));
+    const derived = deriveKeys(seed, [KeyId.ETH]);
+    const addition = KeyStore.fromDerived(derived, aes);
+    const incoming = addition.slot(KeyId.ETH)!;
+    incoming.secretKey = addition.getSecretKey(KeyId.ETH).slice();
+    const expectedPublic = incoming.publicKey.slice();
+    const expectedSecret = incoming.secretKey.slice();
+
+    const destination = new KeyStore();
+    destination.add(incoming);
+
+    incoming.publicKey.fill(0);
+    incoming.encryptedSecretKey!.fill(0);
+    incoming.secretKey.fill(0);
+    incoming.derivation.scheme = "mutated-after-admission";
+
+    destination.unlock(() => aes);
+    expect(destination.getPublicKey(KeyId.ETH)).toEqual(expectedPublic);
+    expect(destination.getSecretKey(KeyId.ETH)).toEqual(expectedSecret);
+
+    destination.lock();
+    addition.lock();
+    expectedPublic.fill(0);
+    expectedSecret.fill(0);
+    for (const pair of derived.values()) {
+      pair.publicKey.fill(0);
+      pair.secretKey.fill(0);
+    }
+    seed.fill(0);
+  });
+
+  it("rejects unsupported derivation metadata for a known key id", () => {
+    const entries = fresh(rnd()).toEntries();
+    entries[0].derivation = {
+      ...entries[0].derivation,
+      version: entries[0].derivation.version + 1,
+    };
+    expect(() => KeyStore.fromEntries(entries)).toThrow(/Unsupported derivation scheme\/version/);
+  });
+
+  it("keeps key store internals inaccessible as ordinary JavaScript properties", () => {
+    const store = fresh(rnd());
+    expect((store as any).slots).toBeUndefined();
+    expect((store as any).opaque).toBeUndefined();
+    expect((store as any)._unlocked).toBeUndefined();
+  });
+
+  it("freezes the exported algorithm registry and nested derivation definitions", () => {
+    expect(Object.isFrozen(KEY_ALGORITHMS)).toBe(true);
+    expect(Object.isFrozen(KEY_ALGORITHMS[KeyId.X25519])).toBe(true);
+    expect(Object.isFrozen(KEY_ALGORITHMS[KeyId.X25519].derivation)).toBe(true);
   });
 
   it("returns defensive copies of public keys", () => {
