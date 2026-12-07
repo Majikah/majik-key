@@ -654,6 +654,13 @@ export class MajikKey {
         });
       }
 
+      const actualFingerprint = fingerprintFromPublicRaw(store.getPublicKey(KeyId.X25519));
+      if (actualFingerprint !== base.fingerprint) {
+        throw new MajikKeyError(
+          "Invalid MajikKey JSON: fingerprint does not match the classic:x25519 public key",
+        );
+      }
+
       return new MajikKey({
         id: base.id,
         fingerprint: base.fingerprint,
@@ -661,8 +668,7 @@ export class MajikKey {
         backup: base.backup,
         label: base.label || "",
         timestamp: new Date(base.timestamp),
-        kdfVersion:
-          (base.kdfVersion as KDF_VERSION | undefined) ?? KDF_VERSION.PBKDF2,
+        kdfVersion: MajikKey._resolveKdfVersion(base.kdfVersion, KDF_VERSION.PBKDF2),
         mnemonicLanguage: base.mnemonicLanguage || "en",
         store,
       });
@@ -683,15 +689,35 @@ export class MajikKey {
     return MajikKey.fromJSON(artifact.toJSON());
   }
 
+  private static _resolveKdfVersion(
+    value: unknown,
+    defaultVersion: KDF_VERSION,
+  ): KDF_VERSION {
+    if (value === undefined) return defaultVersion;
+    if (value === KDF_VERSION.PBKDF2 || value === KDF_VERSION.ARGON2ID) {
+      return value;
+    }
+    throw new MajikKeyError(`Unsupported KDF version: ${String(value)}`);
+  }
+
   private static _validateRegistryJSON(j: any) {
     for (const f of ["id", "fingerprint", "salt", "backup", "timestamp"]) {
       if (typeof j[f] !== "string" || !j[f])
         throw new MajikKeyError(`Invalid MajikKey JSON: missing "${f}"`);
     }
-    if (j.keysVersion !== undefined && j.keysVersion > KEYS_VERSION)
-      throw new MajikKeyError(
-        `This MajikKey JSON uses keys schema v${j.keysVersion}; this library supports up to v${KEYS_VERSION}. Upgrade the library.`,
-      );
+    if (j.keysVersion !== undefined) {
+      if (!Number.isSafeInteger(j.keysVersion) || j.keysVersion < 1) {
+        throw new MajikKeyError("Invalid MajikKey JSON: keysVersion must be a positive safe integer");
+      }
+      if (j.keysVersion > KEYS_VERSION) {
+        throw new MajikKeyError(
+          `This MajikKey JSON uses keys schema v${j.keysVersion}; this library supports up to v${KEYS_VERSION}. Upgrade the library.`,
+        );
+      }
+      if (j.keysVersion !== KEYS_VERSION) {
+        throw new MajikKeyError(`Unsupported MajikKey keys schema version: ${j.keysVersion}`);
+      }
+    }
     return j as {
       id: string;
       fingerprint: string;
@@ -744,52 +770,125 @@ export class MajikKey {
    */
   static fromDangerousJSON(json: MajikKeyDangerousJSON | string): MajikKey {
     try {
-      const parsed: MajikKeyDangerousJSON =
-        typeof json === "string" ? JSON.parse(json) : json;
+      if (typeof json === "string" && json.length > 16 * 1024 * 1024) {
+        throw new MajikKeyError("MajikKey dangerous JSON exceeds the 16 MiB input limit");
+      }
+      const parsed = typeof json === "string" ? JSON.parse(json) : json;
+      const anyParsed = MajikKeyValidator.validateObjectBoundary(parsed);
 
-      if (
-        !parsed.id ||
-        !parsed.fingerprint ||
-        !parsed.publicKey ||
-        !parsed.privateKeyBase64 ||
-        !parsed.edPublicKey ||
-        !parsed.edSecretKeyBase64 ||
-        !parsed.mlDsaPublicKey ||
-        !parsed.mlDsaSecretKeyBase64 ||
-        !parsed.mlKemPublicKey ||
-        !parsed.mlKemSecretKeyBase64
-      )
-        throw new MajikKeyError(
-          "Invalid MajikKeyDangerousJSON — missing required fields",
-        );
+      for (const field of [
+        "id", "fingerprint", "publicKey", "privateKeyBase64",
+        "edPublicKey", "edSecretKeyBase64", "mlDsaPublicKey",
+        "mlDsaSecretKeyBase64", "mlKemPublicKey", "mlKemSecretKeyBase64",
+        "salt", "backup", "timestamp",
+      ]) {
+        const value = anyParsed[field];
+        if (
+          typeof value !== "string" ||
+          value.length === 0 ||
+          value.length > 64 * 1024
+        ) {
+          throw new MajikKeyError(
+            `Invalid MajikKeyDangerousJSON — missing or invalid "${field}"`,
+          );
+        }
+      }
 
-      const anyParsed = parsed as any;
       const store = Array.isArray(anyParsed.keys)
-        ? KeyStore.fromEntries(anyParsed.keys)
-        : KeyStore.fromLegacyJSON(parsed as any);
+        ? KeyStore.fromEntries(anyParsed.keys as any)
+        : KeyStore.fromLegacyJSON(anyParsed as any);
+      if (
+        anyParsed.publicKey !== arrayToBase64(store.getPublicKey(KeyId.X25519))
+      ) {
+        throw new MajikKeyError(
+          "Invalid MajikKeyDangerousJSON: publicKey does not match classic:x25519 registry key",
+        );
+      }
+      if (
+        fingerprintFromPublicRaw(store.getPublicKey(KeyId.X25519)) !==
+        anyParsed.fingerprint
+      ) {
+        throw new MajikKeyError(
+          "Invalid MajikKeyDangerousJSON: fingerprint does not match classic:x25519 public key",
+        );
+      }
 
       const secrets = new Map<string, Uint8Array>();
-      const put = (id: KeyId, b64?: string) => {
-        if (b64 && store.has(id)) secrets.set(id, base64ToUint8Array(b64));
+      const put = (id: KeyId, value: unknown) => {
+        if (value === undefined) return;
+        if (
+          typeof value !== "string" ||
+          value.length === 0 ||
+          value.length > 64 * 1024
+        ) {
+          throw new MajikKeyError(`Invalid dangerous secret material for "${id}"`);
+        }
+        if (!store.has(id)) {
+          throw new MajikKeyError(`Dangerous secret supplied for absent key "${id}"`);
+        }
+        const decoded = base64ToUint8Array(value);
+        const previous = secrets.get(id);
+        if (previous) {
+          if (!equalBytesConstantTime(previous, decoded)) {
+            secureFill.call(decoded, 0);
+            throw new MajikKeyError(`Conflicting dangerous secret fields for "${id}"`);
+          }
+          secureFill.call(decoded, 0);
+          return;
+        }
+        secrets.set(id, decoded);
       };
-      put(KeyId.X25519, parsed.privateKeyBase64);
-      put(KeyId.ML_KEM_768, parsed.mlKemSecretKeyBase64);
-      put(KeyId.ED25519, parsed.edSecretKeyBase64);
-      put(KeyId.ML_DSA_87, parsed.mlDsaSecretKeyBase64);
-      put(KeyId.BTC, parsed.btcSecretKeyBase64);
-      for (const [id, b64] of Object.entries(parsed.secretKeys ?? {}))
-        if (store.has(id)) secrets.set(id, base64ToUint8Array(b64));
-      store.attachSecrets(secrets);
+
+      try {
+        put(KeyId.X25519, anyParsed.privateKeyBase64);
+        put(KeyId.ML_KEM_768, anyParsed.mlKemSecretKeyBase64);
+        put(KeyId.ED25519, anyParsed.edSecretKeyBase64);
+        put(KeyId.ML_DSA_87, anyParsed.mlDsaSecretKeyBase64);
+        put(KeyId.BTC, anyParsed.btcSecretKeyBase64);
+
+        const secretKeys = anyParsed.secretKeys;
+        if (secretKeys !== undefined) {
+          if (
+            !secretKeys ||
+            typeof secretKeys !== "object" ||
+            Array.isArray(secretKeys) ||
+            (Object.getPrototypeOf(secretKeys) !== Object.prototype &&
+              Object.getPrototypeOf(secretKeys) !== null)
+          ) {
+            throw new MajikKeyError("Invalid dangerous secretKeys map");
+          }
+          const descriptors = Object.getOwnPropertyDescriptors(secretKeys);
+          for (const key of Reflect.ownKeys(descriptors)) {
+            const descriptor = typeof key === "string"
+              ? descriptors[key]
+              : undefined;
+            if (!descriptor || !("value" in descriptor)) {
+              throw new MajikKeyError("Invalid dangerous secretKeys map properties");
+            }
+            if (key.length === 0 || key.length > 128) {
+              throw new MajikKeyError("Invalid dangerous secret key identifier");
+            }
+            put(key as KeyId, descriptor.value);
+          }
+        }
+
+        store.attachSecrets(secrets);
+      } finally {
+        for (const secret of secrets.values()) secureFill.call(secret, 0);
+      }
 
       return new MajikKey({
-        id: parsed.id,
-        fingerprint: parsed.fingerprint,
-        salt: parsed.salt,
-        backup: parsed.backup,
-        label: parsed.label || "",
-        timestamp: parsed.timestamp ? new Date(parsed.timestamp) : undefined,
-        kdfVersion: (parsed?.kdfVersion as KDF_VERSION) || KDF_VERSION.ARGON2ID,
-        mnemonicLanguage: parsed.mnemonicLanguage,
+        id: anyParsed.id as string,
+        fingerprint: anyParsed.fingerprint as string,
+        salt: anyParsed.salt as string,
+        backup: anyParsed.backup as string,
+        label: (anyParsed.label as string | undefined) || "",
+        timestamp: anyParsed.timestamp ? new Date(anyParsed.timestamp as string) : undefined,
+        kdfVersion: MajikKey._resolveKdfVersion(
+          anyParsed.kdfVersion,
+          KDF_VERSION.ARGON2ID,
+        ),
+        mnemonicLanguage: anyParsed.mnemonicLanguage as MnemonicLanguage | undefined,
         store,
       });
     } catch (err) {
@@ -1571,8 +1670,8 @@ export class MajikKey {
     options: MajikKeyCreateOptions = {},
   ): Promise<MajikKey> {
     try {
-      if (!backup || typeof backup !== "string")
-        throw new MajikKeyError("Backup must be a non-empty string");
+      if (!backup || typeof backup !== "string" || backup.length > 128 * 1024)
+        throw new MajikKeyError("Backup must be a non-empty string within the 128 KiB input limit");
       MajikKeyValidator.validateMnemonic(mnemonic);
       MajikKeyValidator.validatePassphrase(passphrase);
       MajikKeyValidator.validateLabel(label);
@@ -1606,9 +1705,19 @@ export class MajikKey {
         throw new MajikKeyError("Invalid backup format");
       }
 
-      const backupKdfVersion: KDF_VERSION =
-        (parsed.backupKdfVersion as KDF_VERSION | undefined) ??
-        KDF_VERSION.PBKDF2;
+      const backupKdfVersion = MajikKey._resolveKdfVersion(
+        parsed.backupKdfVersion,
+        KDF_VERSION.PBKDF2,
+      );
+      if (parsed.backupSaltVersion !== undefined) {
+        try {
+          backupSaltFor(parsed.backupSaltVersion);
+        } catch {
+          throw new MajikKeyError(
+            `Unsupported mnemonic backup salt version: ${String(parsed.backupSaltVersion)}`,
+          );
+        }
+      }
 
       // Verify mnemonic is correct before doing expensive re-derivation
       await MajikKey._verifyBackupDecryption(
@@ -1706,9 +1815,14 @@ export class MajikKey {
     salt: Uint8Array,
     kdfVersion: KDF_VERSION = KDF_VERSION.ARGON2ID,
   ): Promise<Uint8Array> {
-    return kdfVersion === KDF_VERSION.ARGON2ID
-      ? deriveKeyFromPassphraseArgon2(passphrase, salt)
-      : deriveKeyFromPassphrase(passphrase, salt);
+    switch (kdfVersion) {
+      case KDF_VERSION.PBKDF2:
+        return deriveKeyFromPassphrase(passphrase, salt);
+      case KDF_VERSION.ARGON2ID:
+        return deriveKeyFromPassphraseArgon2(passphrase, salt);
+      default:
+        throw new MajikKeyError(`Unsupported KDF version: ${String(kdfVersion)}`);
+    }
   }
 
   // ── PRIVATE: Backup ──────────────────────────────────────────────────────────
@@ -1721,35 +1835,49 @@ export class MajikKey {
     backupSaltVersion?: number,
   ): Promise<void> {
     const iv = new Uint8Array(base64ToArrayBuffer(ivBase64));
-    const ciphertext = base64ToArrayBuffer(ciphertextBase64);
+    const ciphertext = new Uint8Array(base64ToArrayBuffer(ciphertextBase64));
     const mnemonicSalt = new TextEncoder().encode(
       backupSaltFor(backupSaltVersion),
     );
+    let keyBytes: Uint8Array | undefined;
+    let plain: Uint8Array | null | undefined;
 
-    if (backupKdfVersion === KDF_VERSION.ARGON2ID) {
-      const keyBytes = await deriveKeyFromMnemonicArgon2(
-        mnemonic,
-        mnemonicSalt,
-      );
-      const plain = aesGcmDecrypt(keyBytes, iv, new Uint8Array(ciphertext));
-      if (!plain)
-        throw new MajikKeyError(
-          "Failed to decrypt backup — invalid mnemonic or corrupted data",
-        );
-    } else {
+    try {
+      if (backupKdfVersion === KDF_VERSION.ARGON2ID) {
+        keyBytes = await deriveKeyFromMnemonicArgon2(mnemonic, mnemonicSalt);
+        plain = aesGcmDecrypt(keyBytes, iv, ciphertext);
+        if (!plain) {
+          throw new MajikKeyError(
+            "Failed to decrypt backup — invalid mnemonic or corrupted data",
+          );
+        }
+        return;
+      }
+
+      if (backupKdfVersion !== KDF_VERSION.PBKDF2) {
+        throw new MajikKeyError(`Unsupported backup KDF version: ${String(backupKdfVersion)}`);
+      }
+
       // PBKDF2 backups predate salt versioning: always the legacy salt.
       const legacyKey = await MajikKey._deriveLegacyMnemonicKey(mnemonic);
       try {
-        await crypto.subtle.decrypt(
+        const decrypted = new Uint8Array(await crypto.subtle.decrypt(
           { name: "AES-GCM", iv },
           legacyKey,
           ciphertext,
-        );
+        ));
+        secureFill.call(decrypted, 0);
       } catch {
         throw new MajikKeyError(
           "Failed to decrypt backup — invalid mnemonic or corrupted data",
         );
       }
+    } finally {
+      if (keyBytes) secureFill.call(keyBytes, 0);
+      if (plain) secureFill.call(plain, 0);
+      secureFill.call(iv, 0);
+      secureFill.call(ciphertext, 0);
+      secureFill.call(mnemonicSalt, 0);
     }
   }
 
@@ -1765,41 +1893,57 @@ export class MajikKey {
     const mnemonicSalt = new TextEncoder().encode(
       backupSaltFor(BACKUP_SALT_WRITE_VERSION),
     );
-    const keyBytes = await deriveKeyFromMnemonicArgon2(mnemonic, mnemonicSalt);
-    const iv = generateRandomBytes(IV_LENGTH);
-    const ciphertext = aesGcmEncrypt(keyBytes, iv, identity.privateRaw);
+    let keyBytes: Uint8Array | undefined;
+    let iv: Uint8Array | undefined;
+    let ciphertext: Uint8Array | undefined;
+    try {
+      keyBytes = await deriveKeyFromMnemonicArgon2(mnemonic, mnemonicSalt);
+      iv = generateRandomBytes(IV_LENGTH);
+      ciphertext = aesGcmEncrypt(keyBytes, iv, identity.privateRaw);
 
-    return utf8ToBase64(
-      JSON.stringify({
-        id: identity.id,
-        iv: arrayToBase64(iv),
-        ciphertext: arrayToBase64(ciphertext),
-        publicKey: arrayToBase64(identity.publicRaw),
-        fingerprint: identity.fingerprint,
-        backupKdfVersion: KDF_VERSION.ARGON2ID,
-        backupSaltVersion: BACKUP_SALT_WRITE_VERSION,
-      }),
-    );
+      return utf8ToBase64(
+        JSON.stringify({
+          id: identity.id,
+          iv: arrayToBase64(iv),
+          ciphertext: arrayToBase64(ciphertext),
+          publicKey: arrayToBase64(identity.publicRaw),
+          fingerprint: identity.fingerprint,
+          backupKdfVersion: KDF_VERSION.ARGON2ID,
+          backupSaltVersion: BACKUP_SALT_WRITE_VERSION,
+        }),
+      );
+    } finally {
+      if (keyBytes) secureFill.call(keyBytes, 0);
+      if (iv) secureFill.call(iv, 0);
+      if (ciphertext) secureFill.call(ciphertext, 0);
+      secureFill.call(mnemonicSalt, 0);
+    }
   }
 
   private static async _deriveLegacyMnemonicKey(
     mnemonic: string,
   ): Promise<CryptoKey> {
     const salt = new TextEncoder().encode(LEGACY_MAJIK_MNEMONIC_SALT);
-    const keyMaterial = await crypto.subtle.importKey(
-      "raw",
-      new TextEncoder().encode(mnemonic),
-      { name: "PBKDF2" },
-      false,
-      ["deriveKey"],
-    );
-    return crypto.subtle.deriveKey(
-      { name: "PBKDF2", salt, iterations: 200_000, hash: "SHA-256" },
-      keyMaterial,
-      { name: "AES-GCM", length: 256 },
-      false,
-      ["encrypt", "decrypt"],
-    );
+    const mnemonicBytes = new TextEncoder().encode(mnemonic);
+    try {
+      const keyMaterial = await crypto.subtle.importKey(
+        "raw",
+        mnemonicBytes,
+        { name: "PBKDF2" },
+        false,
+        ["deriveKey"],
+      );
+      return await crypto.subtle.deriveKey(
+        { name: "PBKDF2", salt, iterations: 200_000, hash: "SHA-256" },
+        keyMaterial,
+        { name: "AES-GCM", length: 256 },
+        false,
+        ["encrypt", "decrypt"],
+      );
+    } finally {
+      secureFill.call(salt, 0);
+      secureFill.call(mnemonicBytes, 0);
+    }
   }
 
   // ── WEB3 (EXPERIMENTAL) ─────────────────────────────────────────────────────
