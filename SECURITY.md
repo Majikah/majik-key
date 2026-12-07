@@ -448,3 +448,38 @@ We do not currently operate a paid bug bounty program.
 ---
 
 Thank you for helping keep Majik Key and the Majikah ecosystem secure.
+
+
+## Crypto-agility and versioning requirements
+
+The key registry is an algorithm inventory, not a protocol negotiation engine.
+Applications MUST NOT infer that the presence of both classical and post-quantum
+keys automatically creates a hybrid authenticated protocol.
+
+Future changes MUST follow these compatibility rules:
+
+- Existing KeyId values and derivation recipes are immutable. Do not reuse an
+  identifier for a new algorithm, a revised standard, or a changed parameter set.
+- A changed derivation recipe receives a new derivation version and known-answer
+  vectors. Existing mnemonic-to-key outputs must remain reproducible.
+- KDF identifiers are explicit and closed. Unknown versions are rejected;
+  missing identifiers may only use the documented legacy default.
+- Argon2id parameters are part of the effective KDF profile. A change to memory,
+  iterations, parallelism, salt construction, or output length requires a
+  separately identified profile and a migration/reader plan. Never silently
+  reinterpret an existing KDF version with new parameters.
+- MJKKEY container, MJKKEY payload, and MajikKey key-registry versions remain
+  independent. Each reader rejects an unsupported explicit version and never
+  guesses a decoder.
+- Algorithm names are permanent provenance. Falcon identifiers MUST NOT be
+  relabeled as FN-DSA; a standardized successor receives its own identifier and
+  derivation profile.
+- Hybrid KEM/signature protocols belong in the consuming protocol. They require
+  authenticated algorithm negotiation, downgrade resistance, transcript and
+  context binding, and a precisely specified combiner. Do not concatenate or
+  XOR independent secrets as an ad hoc hybrid construction.
+
+Known-answer tests should cover each algorithm implementation, derivation
+profile, and serialized format. TypeScript and Rust implementations should share
+the same published test vectors before either implementation changes a
+cross-language derivation or wire-format rule.

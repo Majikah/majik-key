@@ -557,6 +557,12 @@ describe("MajikKey — hardening / adversarial coverage", () => {
       },
     );
 
+    it("rejects a fingerprint that does not bind to the X25519 public key", () => {
+      const json: any = clone(coreKey.toJSON({ legacy: false }));
+      json.fingerprint = arrayToBase64(new Uint8Array(32).fill(0xA5));
+      expect(() => MajikKey.fromJSON(json)).toThrow(/fingerprint does not match/);
+    });
+
     it("rejects a mismatched X25519 public key", () => {
       const json: any = clone(
         coreKey.toJSON({
@@ -604,6 +610,24 @@ describe("MajikKey — hardening / adversarial coverage", () => {
 
       expect(() => MajikKey.fromJSON(json)).toThrow();
     });
+
+    it.each([0, -1, 1.5, "1", null])(
+      "rejects malformed keysVersion values: %j",
+      (version) => {
+        const json: any = clone(coreKey.toJSON({ legacy: false }));
+        json.keysVersion = version;
+        expect(() => MajikKey.fromJSON(json)).toThrow(/keysVersion/);
+      },
+    );
+
+    it.each([0, -1, 1.5, 3, "2", null])(
+      "rejects unsupported or malformed KDF versions: %j",
+      (version) => {
+        const json: any = clone(coreKey.toJSON({ legacy: false }));
+        json.kdfVersion = version;
+        expect(() => MajikKey.fromJSON(json)).toThrow(/Unsupported KDF version/);
+      },
+    );
 
     it("rejects unsupported future keysVersion values", () => {
       const json: any = clone(
@@ -767,6 +791,14 @@ describe("MajikKey — hardening / adversarial coverage", () => {
 
       expect(restored.isUnlocked).toBe(true);
       expect(snapshot(restored)).toEqual(snapshot(fullKey));
+    });
+
+    it("rejects dangerous imports whose raw secret does not match the stored public key", () => {
+      const exported: any = fullKey.toDangerousJSON();
+      const substitutedSecret = arrayToBase64(new Uint8Array(32).fill(7));
+      exported.privateKeyBase64 = substitutedSecret;
+      exported.secretKeys[KeyId.X25519] = substitutedSecret;
+      expect(() => MajikKey.fromDangerousJSON(exported)).toThrow(/does not match/);
     });
 
     it("accepts string-form dangerous JSON", () => {
