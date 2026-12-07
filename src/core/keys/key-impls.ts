@@ -215,16 +215,22 @@ const HKDF_IMPLS: KeyImpl[] = [
   hkdfImpl(KeyId.FALCON_1024, falcon1024 as unknown as Keygen, 48),
 ];
 
+const KEY_IMPLS_MUTABLE: Partial<Record<KeyId, KeyImpl>> = {
+  [KeyId.X25519]: x25519Impl,
+  [KeyId.ED25519]: ed25519Impl,
+  [KeyId.ML_KEM_768]: mlKem768Impl,
+  [KeyId.ML_DSA_87]: mlDsa87Impl,
+  [KeyId.BTC]: btcImpl,
+  [KeyId.ETH]: ethImpl,
+  ...Object.fromEntries(HKDF_IMPLS.map((i) => [i.id, i])),
+};
+
+for (const implementation of Object.values(KEY_IMPLS_MUTABLE)) {
+  if (implementation) Object.freeze(implementation);
+}
+
 export const KEY_IMPLS: Readonly<Partial<Record<KeyId, KeyImpl>>> =
-  Object.freeze({
-    [KeyId.X25519]: x25519Impl,
-    [KeyId.ED25519]: ed25519Impl,
-    [KeyId.ML_KEM_768]: mlKem768Impl,
-    [KeyId.ML_DSA_87]: mlDsa87Impl,
-    [KeyId.BTC]: btcImpl,
-    [KeyId.ETH]: ethImpl,
-    ...Object.fromEntries(HKDF_IMPLS.map((i) => [i.id, i])),
-  });
+  Object.freeze(KEY_IMPLS_MUTABLE);
 
 /** Derive the requested STORED keys from one BIP-39 seed. Caller zeroizes the seed. */
 export function deriveKeys(
