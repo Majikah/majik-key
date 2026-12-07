@@ -127,6 +127,107 @@ function decodeCanonicalBase64(
   return decoded;
 }
 
+interface OpaqueCloneBudget {
+  items: number;
+  textBytes: number;
+}
+
+function cloneOpaqueJson(
+  value: unknown,
+  budget: OpaqueCloneBudget = { items: 0, textBytes: 0 },
+  depth = 0,
+): unknown {
+  budget.items += 1;
+  if (budget.items > 4096 || depth > 16) {
+    throw new MajikKeyError("Opaque key entry exceeds its structural limits");
+  }
+
+  if (
+    value === null ||
+    typeof value === "boolean"
+  ) return value;
+
+  if (typeof value === "string") {
+    budget.textBytes += value.length * 2;
+    if (value.length > 64 * 1024 || budget.textBytes > 256 * 1024) {
+      throw new MajikKeyError("Opaque key entry exceeds its text-data limits");
+    }
+    return value;
+  }
+
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) {
+      throw new MajikKeyError("Opaque key entry contains a non-finite number");
+    }
+    return value;
+  }
+
+  if (Array.isArray(value)) {
+    if (value.length > 1024) {
+      throw new MajikKeyError("Opaque key entry array exceeds its item limit");
+    }
+    const descriptors = Object.getOwnPropertyDescriptors(value);
+    for (const key of Reflect.ownKeys(descriptors)) {
+      if (key === "length") continue;
+      if (
+        typeof key !== "string" ||
+        !/^(0|[1-9][0-9]*)$/.test(key) ||
+        !(Number(key) < value.length) ||
+        !("value" in descriptors[key]!)
+      ) {
+        throw new MajikKeyError("Opaque key entry arrays must be dense JSON data arrays");
+      }
+    }
+    const out: unknown[] = [];
+    for (let i = 0; i < value.length; i++) {
+      const descriptor = descriptors[String(i)];
+      if (!descriptor || !("value" in descriptor)) {
+        throw new MajikKeyError("Opaque key entry arrays must not contain holes");
+      }
+      out.push(cloneOpaqueJson(descriptor.value, budget, depth + 1));
+    }
+    return out;
+  }
+
+  if (
+    !value ||
+    typeof value !== "object" ||
+    (Object.getPrototypeOf(value) !== Object.prototype &&
+      Object.getPrototypeOf(value) !== null)
+  ) {
+    throw new MajikKeyError("Opaque key entry contains a non-JSON value");
+  }
+
+  const descriptors = Object.getOwnPropertyDescriptors(value);
+  const out: Record<string, unknown> = {};
+  for (const key of Reflect.ownKeys(descriptors)) {
+    if (
+      typeof key !== "string" ||
+      key === "__proto__" ||
+      key === "prototype" ||
+      key === "constructor" ||
+      key.length > 256
+    ) {
+      throw new MajikKeyError("Opaque key entry contains an unsafe property name");
+    }
+    const descriptor = descriptors[key];
+    if (!descriptor || !("value" in descriptor)) {
+      throw new MajikKeyError("Opaque key entry properties must be data properties");
+    }
+    Object.defineProperty(out, key, {
+      value: cloneOpaqueJson(descriptor.value, budget, depth + 1),
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    });
+  }
+  return out;
+}
+
+function cloneOpaqueEntry(entry: KeyEntryJSON): KeyEntryJSON {
+  return cloneOpaqueJson(entry) as KeyEntryJSON;
+}
+
 function sameDerivation(actual: KeyDerivation, expected: KeyDerivation): boolean {
   const allowed = new Set(["scheme", "version", "info", "path", "note"]);
   if (Object.keys(actual).some((key) => !allowed.has(key))) return false;
@@ -361,15 +462,10 @@ export class KeyStore {
         throw new MajikKeyError("Invalid key entry in `keys`");
       }
       const descriptors = Object.getOwnPropertyDescriptors(e);
-      const allowedEntryFields = new Set([
-        "id", "publicKey", "encryptedSecretKey", "derivation", "createdAt",
-      ]);
       if (Reflect.ownKeys(descriptors).some((key) =>
-        typeof key !== "string" ||
-        !allowedEntryFields.has(key) ||
-        !("value" in descriptors[key as string]!),
+        typeof key !== "string" || !("value" in descriptors[key as string]!),
       )) {
-        throw new MajikKeyError("Invalid key entry: unsupported fields, accessors or symbols are not allowed");
+        throw new MajikKeyError("Invalid key entry: accessors and symbol properties are not allowed");
       }
       if (
         typeof e.id !== "string" || e.id.length === 0 || e.id.length > 128 ||
@@ -439,14 +535,35 @@ export class KeyStore {
         (algorithm.status === "stable" || algorithm.status === "experimental");
       if (!isManaged) {
         zero(checkedPublic);
-        store.#opaque.push({
-          id: e.id,
-          publicKey: e.publicKey,
-          encryptedSecretKey: e.encryptedSecretKey,
-          derivation: { ...e.derivation },
-          createdAt: e.createdAt,
-        }); // unknown, reserved, unsupported and derived ids remain opaque
+        const allowedFields = new Set([
+          "id", "publicKey", "encryptedSecretKey", "derivation", "createdAt",
+        ]);
+        const hasExtensions = Reflect.ownKeys(descriptors).some(
+          (key) => typeof key !== "string" || !allowedFields.has(key),
+        );
+        if (hasExtensions) {
+          store.#opaque.push(cloneOpaqueEntry(e));
+        } else {
+          store.#opaque.push({
+            id: e.id,
+            publicKey: e.publicKey,
+            encryptedSecretKey: e.encryptedSecretKey,
+            derivation: { ...e.derivation },
+            createdAt: e.createdAt,
+          });
+        } // unknown, reserved, unsupported and derived ids remain opaque
         continue;
+      }
+      const allowedManagedFields = new Set([
+        "id", "publicKey", "encryptedSecretKey", "derivation", "createdAt",
+      ]);
+      if (Reflect.ownKeys(descriptors).some(
+        (key) => typeof key !== "string" || !allowedManagedFields.has(key),
+      )) {
+        zero(checkedPublic);
+        throw new MajikKeyError(
+          "Known key entries cannot contain unrecognized extension fields",
+        );
       }
       if (!sameDerivation(e.derivation, algorithm!.derivation)) {
         zero(checkedPublic);
@@ -855,10 +972,7 @@ export class KeyStore {
         ...(s.createdAt ? { createdAt: s.createdAt } : {}),
       };
     });
-    const opaque = this.#opaque.map((entry) => ({
-      ...entry,
-      derivation: { ...entry.derivation },
-    }));
+    const opaque = this.#opaque.map((entry) => cloneOpaqueEntry(entry));
     return [...known, ...opaque];
   }
 
