@@ -833,6 +833,11 @@ export class MajikKey {
         ? KeyStore.fromEntries(anyParsed.keys as any)
         : KeyStore.fromLegacyJSON(anyParsed as any);
       importedStore = store;
+      if (!store.slot(KeyId.X25519)?.encryptedSecretKey) {
+        throw new MajikKeyError(
+          "Invalid MajikKeyDangerousJSON: classic:x25519 must include its encrypted private key",
+        );
+      }
       const kdfVersion = MajikKey._resolveKdfVersion(
         anyParsed.kdfVersion,
         KDF_VERSION.ARGON2ID,
