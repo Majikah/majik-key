@@ -517,7 +517,11 @@ export class KeyStore {
     this.#unlocked = true;
   }
 
-  /** Raw secrets of every slot (only while unlocked). Used by toDangerousJSON. */
+  /**
+   * Detached raw-secret copies for every slot (only while unlocked).
+   * The caller owns these copies and MUST zero them when finished.
+   * Used by toDangerousJSON.
+   */
   exportSecrets(): Map<KeyId, Uint8Array> {
     if (!this.#unlocked)
       throw new MajikKeyError("MajikKey is locked. Call unlock() first.");
