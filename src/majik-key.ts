@@ -1870,25 +1870,30 @@ export class MajikKey {
     let salt: Uint8Array | undefined;
     let derived: ReturnType<typeof deriveKeys> | undefined;
     let aesKey: Uint8Array | undefined;
+    let store: KeyStore | undefined;
+    let transferred = false;
 
     try {
       salt = generateRandomBytes(SALT_SIZE);
       derived = deriveKeys(seed64, ids);
       aesKey = await MajikKey._deriveVaultKey(passphrase, salt);
 
-      const store = KeyStore.fromDerived(derived, aesKey);
+      store = KeyStore.fromDerived(derived, aesKey);
       const x = derived.get(KeyId.X25519)!;
-      return {
+      const result = {
         store,
         salt: arrayToBase64(salt),
         fingerprint: fingerprintFromPublicRaw(x.publicKey),
         xPublic: new Uint8Array(x.publicKey),
         xSecret: new Uint8Array(x.secretKey),
       };
+      transferred = true;
+      return result;
     } finally {
       secureFill.call(seed64, 0);
       if (salt) secureFill.call(salt, 0);
       if (aesKey) secureFill.call(aesKey, 0);
+      if (!transferred) store?.lock();
       for (const pair of derived?.values() ?? []) {
         secureFill.call(pair.secretKey, 0);
       }
