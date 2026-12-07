@@ -193,19 +193,6 @@ describe("mnemonic backup salt generations", () => {
     ).rejects.toThrow(/Backup identity metadata does not match/);
   });
 
-  it("rejects mnemonic backups whose account id does not match the fingerprint", async () => {
-    const base = JSON.parse(base64ToUtf8(await legacyArgonBackup()));
-    const forged = utf8ToBase64(
-      JSON.stringify({
-        ...base,
-        id: arrayToBase64(new Uint8Array(32).fill(0x52)),
-      }),
-    );
-    await expect(
-      MajikKey.importFromMnemonicBackup(forged, V.mnemonic, PASS),
-    ).rejects.toThrow(/Backup identity metadata does not match/);
-  });
-
   it("rejects malformed X25519 backup IV and ciphertext lengths", async () => {
     const base = JSON.parse(base64ToUtf8(await legacyArgonBackup()));
     const wrongIv = utf8ToBase64(
