@@ -876,6 +876,15 @@ describe("MajikKey — hardening / adversarial coverage", () => {
       expect(() => MajikKey.fromDangerousJSON(exported)).toThrow(/account id must match/);
     });
 
+    it("rejects dangerous imports without an encrypted X25519 identity secret", () => {
+      const exported: any = fullKey.toDangerousJSON();
+      const identity = exported.keys.find((entry: any) => entry.id === KeyId.X25519);
+      delete identity.encryptedSecretKey;
+      expect(() => MajikKey.fromDangerousJSON(exported)).toThrow(
+        /must include its encrypted private key/,
+      );
+    });
+
     it("rejects dangerous imports whose raw secret does not match the stored public key", () => {
       const exported: any = fullKey.toDangerousJSON();
       const substitutedSecret = arrayToBase64(new Uint8Array(32).fill(7));
