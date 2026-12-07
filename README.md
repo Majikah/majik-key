@@ -52,6 +52,7 @@
     - [Static methods](#static-methods)
     - [Instance methods — state \& management](#instance-methods--state--management)
     - [Instance methods — key registry](#instance-methods--key-registry)
+    - [Standalone keypairs](#standalone-keypairs)
     - [Export \& integration methods](#export--integration-methods)
     - [Instance getters](#instance-getters)
     - [Web3 (experimental)](#web3-experimental)
@@ -64,6 +65,7 @@
     - [4. Password verification before action](#4-password-verification-before-action)
     - [5. Completing or extending an existing account](#5-completing-or-extending-an-existing-account)
     - [6. Server-side secret injection (Dangerous JSON)](#6-server-side-secret-injection-dangerous-json)
+    - [7. Standalone keypair portability](#7-standalone-keypair-portability)
     - [7. Experimental Web3 usage](#7-experimental-web3-usage)
   - [Upgrading from earlier versions](#upgrading-from-earlier-versions)
   - [Security Best Practices](#security-best-practices)
@@ -71,6 +73,7 @@
   - [License](#license)
   - [Author](#author)
   - [Contact](#contact)
+  - [CLI account and keypair management](#cli-account-and-keypair-management)
 
 
 ---
