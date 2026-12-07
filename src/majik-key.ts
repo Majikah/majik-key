@@ -1384,6 +1384,7 @@ export class MajikKey {
         this.#kdfVersion,
       );
       let plaintext: Uint8Array | undefined;
+      let publicKey: Uint8Array | undefined;
       let validated: ReturnType<typeof validateKeypairInput> | undefined;
       try {
         plaintext = KeyStore.open(
@@ -1391,9 +1392,10 @@ export class MajikKey {
           this.#store.slot(KeyId.X25519)!.encryptedSecretKey!,
           "private key",
         );
+        publicKey = this.#store.getPublicKey(KeyId.X25519);
         validated = validateKeypairInput({
           id: KeyId.X25519,
-          public: this.#store.getPublicKey(KeyId.X25519),
+          public: publicKey,
           private: plaintext,
         });
         return true;
@@ -1402,6 +1404,7 @@ export class MajikKey {
           secureFill.call(validated.publicKey, 0);
           secureFill.call(validated.privateKey, 0);
         }
+        if (publicKey) secureFill.call(publicKey, 0);
         if (plaintext) secureFill.call(plaintext, 0);
         secureFill.call(key, 0);
       }
