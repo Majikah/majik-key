@@ -1036,7 +1036,7 @@ export class MajikKey {
       const language = descriptors.language?.value;
       const version = descriptors.version?.value;
 
-      if (typeof id !== "string" || id.length === 0 || id.length > 128 * 1024) {
+      if (typeof id !== "string" || id.length === 0 || id.length > 256) {
         throw new MajikKeyError("MnemonicJSON requires a bounded non-empty backup id");
       }
       if (
