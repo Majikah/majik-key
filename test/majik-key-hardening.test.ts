@@ -20,6 +20,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 
 import { MajikKey, KeyId, CORE_KEYS } from "../src/majik-key";
 import { KEY_ALGORITHMS } from "../src/core/keys/registry";
+import { KeyStore } from "../src/core/keys/key-store";
 import {
   arrayToBase64,
   base64ToUint8Array,
@@ -580,6 +581,26 @@ describe("MajikKey — hardening / adversarial coverage", () => {
       expect((key as any)._salt).toBeUndefined();
       expect((key as any)._kdfVersion).toBeUndefined();
       expect((key as any)._solanaKeypairMaterial).toBeUndefined();
+    });
+
+    it("copies the Date supplied to the account constructor", () => {
+      const json = coreKey.toJSON({ legacy: false });
+      const inputTimestamp = new Date("2026-12-07T00:00:00.000Z");
+      const originalTime = inputTimestamp.getTime();
+      const account = new (MajikKey as any)({
+        id: json.id,
+        fingerprint: json.fingerprint,
+        salt: json.salt,
+        backup: json.backup,
+        label: json.label,
+        timestamp: inputTimestamp,
+        kdfVersion: json.kdfVersion,
+        mnemonicLanguage: json.mnemonicLanguage,
+        store: KeyStore.fromEntries(json.keys!),
+      });
+
+      inputTimestamp.setTime(0);
+      expect(account.timestamp.getTime()).toBe(originalTime);
     });
 
     it("rejects an account id that does not match the X25519 fingerprint", () => {
