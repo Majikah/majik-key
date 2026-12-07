@@ -843,6 +843,12 @@ describe("MajikKey — hardening / adversarial coverage", () => {
       expect(() => MajikKey.fromDangerousJSON(exported)).toThrow(/Upgrade the library/);
     });
 
+    it("rejects non-canonical raw secret encodings in dangerous imports", () => {
+      const exported: any = fullKey.toDangerousJSON();
+      exported.privateKeyBase64 = exported.privateKeyBase64.replace(/=+$/, "");
+      expect(() => MajikKey.fromDangerousJSON(exported)).toThrow(/Non-canonical base64/);
+    });
+
     it("rejects dangerous imports with a substituted account id", () => {
       const exported: any = fullKey.toDangerousJSON();
       exported.id = arrayToBase64(new Uint8Array(32).fill(0x24));
