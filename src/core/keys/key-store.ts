@@ -72,6 +72,154 @@ const zero = (u?: Uint8Array) => {
   if (u) secureFill.call(u, 0);
 };
 
+function wipeSlot(slot: KeySlot): void {
+  zero(slot.publicKey);
+  zero(slot.encryptedSecretKey);
+  zero(slot.secretKey);
+}
+
+function cloneSlot(slot: KeySlot): KeySlot {
+  return {
+    id: slot.id,
+    publicKey: slot.publicKey.slice(),
+    ...(slot.encryptedSecretKey
+      ? { encryptedSecretKey: slot.encryptedSecretKey.slice() }
+      : {}),
+    ...(slot.secretKey ? { secretKey: slot.secretKey.slice() } : {}),
+    derivation: { ...slot.derivation },
+    ...(slot.createdAt !== undefined ? { createdAt: slot.createdAt } : {}),
+  };
+}
+
+/** Give resolver callbacks a detached metadata view without exposing a live secret. */
+function resolverSlot(slot: KeySlot): KeySlot {
+  const view = cloneSlot(slot);
+  zero(view.secretKey);
+  view.secretKey = undefined;
+  return view;
+}
+
+function sameDerivation(actual: KeyDerivation, expected: KeyDerivation): boolean {
+  const allowed = new Set(["scheme", "version", "info", "path", "note"]);
+  if (Object.keys(actual).some((key) => !allowed.has(key))) return false;
+  return (
+    actual.scheme === expected.scheme &&
+    actual.version === expected.version &&
+    actual.info === expected.info &&
+    actual.path === expected.path &&
+    actual.note === expected.note
+  );
+}
+
+function copySlotForAdmission(input: unknown): KeySlot {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new MajikKeyError("Invalid key slot");
+  }
+
+  let descriptors: PropertyDescriptorMap;
+  try {
+    const prototype = Object.getPrototypeOf(input);
+    if (prototype !== Object.prototype && prototype !== null) {
+      throw new MajikKeyError("Key slots must be plain data objects");
+    }
+    descriptors = Object.getOwnPropertyDescriptors(input);
+  } catch (error) {
+    if (error instanceof MajikKeyError) throw error;
+    throw new MajikKeyError("Unable to inspect key slot safely", error);
+  }
+
+  const allowed = new Set([
+    "id", "publicKey", "encryptedSecretKey", "secretKey", "derivation", "createdAt",
+  ]);
+  for (const key of Reflect.ownKeys(descriptors)) {
+    if (
+      typeof key !== "string" ||
+      !allowed.has(key) ||
+      !(key in descriptors) ||
+      !("value" in descriptors[key as string]!)
+    ) {
+      throw new MajikKeyError("Key slot contains unsupported fields or accessors");
+    }
+  }
+
+  const read = (key: string): unknown => descriptors[key]?.value;
+  const id = read("id");
+  if (typeof id !== "string" || !getAlgorithm(id)) {
+    throw new MajikKeyError("Invalid key slot namespace");
+  }
+  const definition = getAlgorithm(id)!;
+  if (
+    definition.kind !== "stored" ||
+    !definition.implemented ||
+    definition.status === "reserved" ||
+    definition.status === "unsupported"
+  ) {
+    throw new MajikKeyError(`Key slot namespace "${id}" cannot be stored by this version`);
+  }
+
+  const publicKey = read("publicKey");
+  const encryptedSecretKey = read("encryptedSecretKey");
+  const secretKey = read("secretKey");
+  const derivation = read("derivation");
+  const createdAt = read("createdAt");
+
+  if (
+    !(publicKey instanceof Uint8Array) ||
+    publicKey.length === 0 ||
+    publicKey.length > 64 * 1024 ||
+    !(encryptedSecretKey instanceof Uint8Array) ||
+    encryptedSecretKey.length < IV_LENGTH + 16 ||
+    encryptedSecretKey.length > 64 * 1024
+  ) {
+    throw new MajikKeyError("Key slot contains malformed or oversized key material");
+  }
+  if (
+    !derivation ||
+    typeof derivation !== "object" ||
+    Array.isArray(derivation) ||
+    (Object.getPrototypeOf(derivation) !== Object.prototype &&
+      Object.getPrototypeOf(derivation) !== null)
+  ) {
+    throw new MajikKeyError("Invalid key slot derivation metadata");
+  }
+  const derivationDescriptors = Object.getOwnPropertyDescriptors(derivation);
+  if (Reflect.ownKeys(derivationDescriptors).some((key) =>
+    typeof key !== "string" || !("value" in derivationDescriptors[key as string]!),
+  )) {
+    throw new MajikKeyError("Key slot derivation metadata cannot contain accessors");
+  }
+  if (!sameDerivation(derivation as KeyDerivation, definition.derivation)) {
+    throw new MajikKeyError(`Unsupported derivation metadata for key "${id}"`);
+  }
+  if (createdAt !== undefined && (typeof createdAt !== "string" || createdAt.length > 64)) {
+    throw new MajikKeyError("Invalid key slot creation timestamp");
+  }
+
+  if (secretKey !== undefined) {
+    const validated = validateKeypairInput({
+      id,
+      public: publicKey,
+      private: secretKey,
+    });
+    return {
+      id: id as KeyId,
+      publicKey: validated.publicKey,
+      secretKey: validated.privateKey,
+      encryptedSecretKey: encryptedSecretKey.slice(),
+      derivation: { ...definition.derivation },
+      ...(createdAt !== undefined ? { createdAt } : {}),
+    };
+  }
+
+  return {
+    id: id as KeyId,
+    publicKey: publicKey.slice(),
+    encryptedSecretKey: encryptedSecretKey.slice(),
+    derivation: { ...definition.derivation },
+    ...(createdAt !== undefined ? { createdAt } : {}),
+  };
+}
+
 export class KeyStore {
   private readonly slots = new Map<KeyId, KeySlot>();
   /** Entries whose id this library version doesn't know. Preserved verbatim. */
@@ -116,16 +264,42 @@ export class KeyStore {
     aesKey: Uint8Array,
   ): KeyStore {
     const store = new KeyStore();
-    for (const [id, kp] of derived) {
-      store.slots.set(id, {
-        id,
-        publicKey: kp.publicKey,
-        secretKey: kp.secretKey,
-        encryptedSecretKey: KeyStore.seal(aesKey, kp.secretKey),
-        derivation: KEY_ALGORITHMS[id].derivation,
-        createdAt: new Date().toISOString(),
-      });
+    const staged = new Map<KeyId, KeySlot>();
+    try {
+      for (const [id, kp] of derived) {
+        const definition = KEY_ALGORITHMS[id];
+        if (
+          !definition ||
+          definition.kind !== "stored" ||
+          !definition.implemented ||
+          definition.status === "reserved" ||
+          definition.status === "unsupported" ||
+          staged.has(id)
+        ) {
+          throw new MajikKeyError(`Invalid or duplicate derived key namespace "${id}"`);
+        }
+
+        const validated = validateKeypairInput({
+          id,
+          public: kp.publicKey,
+          private: kp.secretKey,
+        });
+        const slot: KeySlot = {
+          id,
+          publicKey: validated.publicKey,
+          secretKey: validated.privateKey,
+          encryptedSecretKey: KeyStore.seal(aesKey, validated.privateKey),
+          derivation: { ...definition.derivation },
+          createdAt: new Date().toISOString(),
+        };
+        staged.set(id, slot);
+      }
+    } catch (error) {
+      for (const slot of staged.values()) wipeSlot(slot);
+      throw error;
     }
+
+    for (const [id, slot] of staged) store.slots.set(id, slot);
     store._unlocked = true;
     return store;
   }
@@ -204,7 +378,8 @@ export class KeyStore {
       if (seen.has(e.id))
         throw new MajikKeyError(`Duplicate key entry "${e.id}"`);
       seen.add(e.id);
-      if (!getAlgorithm(e.id)) {
+      const algorithm = getAlgorithm(e.id);
+      if (!algorithm) {
         store.opaque.push({
           id: e.id,
           publicKey: e.publicKey,
@@ -213,6 +388,11 @@ export class KeyStore {
           createdAt: e.createdAt,
         }); // from a newer version: preserve bounded data without retaining caller objects
         continue;
+      }
+      if (!sameDerivation(e.derivation, algorithm.derivation)) {
+        throw new MajikKeyError(
+          `Unsupported derivation scheme/version for known key "${e.id}"`,
+        );
       }
       store.slots.set(e.id as KeyId, {
         id: e.id as KeyId,
@@ -269,8 +449,10 @@ export class KeyStore {
   get hasOpaqueSecrets(): boolean {
     return this.opaque.some((e) => !!e.encryptedSecretKey);
   }
+  /** Return a detached slot snapshot. Mutating it never changes the store. */
   slot(id: KeyId): KeySlot | undefined {
-    return this.slots.get(id);
+    const slot = this.slots.get(id);
+    return slot ? cloneSlot(slot) : undefined;
   }
 
   getPublicKey(id: string): Uint8Array {
@@ -287,9 +469,10 @@ export class KeyStore {
     return s.secretKey;
   }
 
-  /** Non-throwing: the raw secret if the store is unlocked and the slot has one. */
+  /** Non-throwing detached copy of the raw secret while the store is unlocked. */
   peekSecretKey(id: string): Uint8Array | undefined {
-    return this._unlocked ? this.slots.get(id as KeyId)?.secretKey : undefined;
+    const secret = this._unlocked ? this.slots.get(id as KeyId)?.secretKey : undefined;
+    return secret?.slice();
   }
 
   /**
@@ -331,7 +514,7 @@ export class KeyStore {
       throw new MajikKeyError("MajikKey is locked. Call unlock() first.");
     const out = new Map<KeyId, Uint8Array>();
     for (const s of this.slots.values())
-      if (s.secretKey) out.set(s.id, s.secretKey);
+      if (s.secretKey) out.set(s.id, s.secretKey.slice());
     return out;
   }
 
@@ -343,8 +526,15 @@ export class KeyStore {
     try {
       for (const slot of this.slots.values()) {
         if (!slot.encryptedSecretKey) continue;
+        const view = resolverSlot(slot);
+        let aesKey: Uint8Array;
+        try {
+          aesKey = keyFor(view);
+        } finally {
+          wipeSlot(view);
+        }
         const plaintext = KeyStore.open(
-          keyFor(slot),
+          aesKey,
           slot.encryptedSecretKey,
           `${slot.id} secret key`,
         );
@@ -399,8 +589,15 @@ export class KeyStore {
     const out = new Map<KeyId, Uint8Array>();
     for (const slot of this.slots.values()) {
       if (!slot.encryptedSecretKey) continue;
+      const view = resolverSlot(slot);
+      let aesKey: Uint8Array;
+      try {
+        aesKey = oldKeyFor(view);
+      } finally {
+        wipeSlot(view);
+      }
       const plain = KeyStore.open(
-        oldKeyFor(slot),
+        aesKey,
         slot.encryptedSecretKey,
         `${slot.id} secret key`,
       );
@@ -414,8 +611,32 @@ export class KeyStore {
   }
 
   commitReseal(blobs: ReadonlyMap<KeyId, Uint8Array>): void {
-    for (const [id, blob] of blobs)
-      this.slots.get(id)!.encryptedSecretKey = blob;
+    const staged = new Map<KeyId, Uint8Array>();
+    try {
+      for (const [id, blob] of blobs) {
+        const slot = this.slots.get(id);
+        if (!slot || !slot.encryptedSecretKey) {
+          throw new MajikKeyError(`Cannot reseal unknown or public-only key "${id}"`);
+        }
+        if (
+          !(blob instanceof Uint8Array) ||
+          blob.length < IV_LENGTH + 16 ||
+          blob.length > 64 * 1024
+        ) {
+          throw new MajikKeyError(`Invalid resealed ciphertext for "${id}"`);
+        }
+        staged.set(id, blob.slice());
+      }
+    } catch (error) {
+      for (const blob of staged.values()) zero(blob);
+      throw error;
+    }
+
+    for (const [id, blob] of staged) {
+      const slot = this.slots.get(id)!;
+      zero(slot.encryptedSecretKey);
+      slot.encryptedSecretKey = blob;
+    }
   }
 
   /** Add one key after the caller has sealed its secret material. */
@@ -428,17 +649,22 @@ export class KeyStore {
    * mutation, so duplicate ids cannot leave a partially extended registry.
    */
   addMany(slots: readonly KeySlot[]): void {
-    const incoming = new Set<KeyId>();
-    for (const slot of slots) {
-      if (!slot || typeof slot !== "object" || !getAlgorithm(slot.id)) {
-        throw new MajikKeyError("Invalid key slot");
+    const staged = new Map<KeyId, KeySlot>();
+    try {
+      for (const input of slots) {
+        const slot = copySlotForAdmission(input);
+        if (staged.has(slot.id) || this.slots.has(slot.id)) {
+          wipeSlot(slot);
+          throw new MajikKeyError(`"${slot.id}" already exists on this account`);
+        }
+        staged.set(slot.id, slot);
       }
-      if (incoming.has(slot.id) || this.slots.has(slot.id)) {
-        throw new MajikKeyError(`"${slot.id}" already exists on this account`);
-      }
-      incoming.add(slot.id);
+    } catch (error) {
+      for (const slot of staged.values()) wipeSlot(slot);
+      throw error;
     }
-    for (const slot of slots) this.slots.set(slot.id, slot);
+
+    for (const [id, slot] of staged) this.slots.set(id, slot);
   }
 
   // ── serialization ─────────────────────────────────────────────────────────
