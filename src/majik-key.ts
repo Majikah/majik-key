@@ -1769,12 +1769,67 @@ export class MajikKey {
       };
 
       if (
-        !parsed.iv ||
-        !parsed.ciphertext ||
-        !parsed.publicKey ||
-        !parsed.fingerprint
+        !parsed ||
+        typeof parsed !== "object" ||
+        Array.isArray(parsed) ||
+        typeof parsed.iv !== "string" ||
+        typeof parsed.ciphertext !== "string" ||
+        typeof parsed.publicKey !== "string" ||
+        typeof parsed.fingerprint !== "string" ||
+        (parsed.id !== undefined && typeof parsed.id !== "string")
       ) {
         throw new MajikKeyError("Invalid backup format");
+      }
+
+      let backupIv: Uint8Array | undefined;
+      let backupCiphertext: Uint8Array | undefined;
+      let backupPublicKey: Uint8Array | undefined;
+      try {
+        const decodeCanonical = (
+          encoded: string,
+          label: string,
+          maximumBytes: number,
+        ): Uint8Array => {
+          if (
+            encoded.length === 0 ||
+            encoded.length > Math.ceil(maximumBytes / 3) * 4 + 4
+          ) {
+            throw new MajikKeyError(`Invalid or oversized backup ${label}`);
+          }
+          const decoded = base64ToUint8Array(encoded);
+          if (
+            decoded.length === 0 ||
+            decoded.length > maximumBytes ||
+            arrayToBase64(decoded) !== encoded
+          ) {
+            secureFill.call(decoded, 0);
+            throw new MajikKeyError(`Non-canonical or oversized backup ${label}`);
+          }
+          return decoded;
+        };
+
+        backupIv = decodeCanonical(parsed.iv, "IV", IV_LENGTH);
+        backupCiphertext = decodeCanonical(parsed.ciphertext, "ciphertext", 1024);
+        backupPublicKey = decodeCanonical(parsed.publicKey, "public key", 32);
+
+        if (backupIv.length !== IV_LENGTH || backupPublicKey.length !== 32) {
+          throw new MajikKeyError("Invalid backup key or IV length");
+        }
+        if (backupCiphertext.length !== 32 + 16) {
+          throw new MajikKeyError("Invalid X25519 backup ciphertext length");
+        }
+        if (
+          fingerprintFromPublicRaw(backupPublicKey) !== parsed.fingerprint ||
+          (parsed.id !== undefined && parsed.id !== parsed.fingerprint)
+        ) {
+          throw new MajikKeyError(
+            "Backup identity metadata does not match its X25519 public key",
+          );
+        }
+      } finally {
+        if (backupIv) secureFill.call(backupIv, 0);
+        if (backupCiphertext) secureFill.call(backupCiphertext, 0);
+        if (backupPublicKey) secureFill.call(backupPublicKey, 0);
       }
 
       const backupKdfVersion = MajikKey._resolveKdfVersion(
@@ -1803,8 +1858,18 @@ export class MajikKey {
       const d = await MajikKey._deriveFromMnemonic(mnemonic, passphrase, ids);
       let transferred = false;
       try {
+        if (
+          parsed.fingerprint !== d.fingerprint ||
+          parsed.publicKey !== arrayToBase64(d.xPublic) ||
+          (parsed.id !== undefined && parsed.id !== d.fingerprint)
+        ) {
+          throw new MajikKeyError(
+            "Mnemonic backup identity does not match the supplied recovery phrase",
+          );
+        }
+
         const account = new MajikKey({
-          id: parsed.id || d.fingerprint,
+          id: d.fingerprint,
           fingerprint: d.fingerprint,
           salt: d.salt,
           backup,
