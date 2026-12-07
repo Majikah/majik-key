@@ -249,17 +249,17 @@ export class MajikKey {
   private readonly _timestamp: Date;
   private readonly _mnemonicLanguage: MnemonicLanguage;
 
-  private readonly _store: KeyStore;
+  readonly #store: KeyStore;
   private _salt: string;
   private _label: string;
   private _kdfVersion: KDF_VERSION;
 
   /** @experimental derived view over classic:ed25519; cached while unlocked */
-  private _solanaKeypairMaterial?: SolanaKeypairMaterial;
+  #solanaKeypairMaterial?: SolanaKeypairMaterial;
 
   private constructor(init: MajikKeyInit) {
     this._id = init.id;
-    this._store = init.store;
+    this.#store = init.store;
     const xPub = init.store.getPublicKey(KeyId.X25519);
     this._publicKey = { raw: xPub };
     this._publicKeyBase64 = arrayToBase64(xPub);
@@ -306,15 +306,15 @@ export class MajikKey {
     return this._kdfVersion === KDF_VERSION.ARGON2ID;
   }
   get isLocked(): boolean {
-    return !this._store.isUnlocked;
+    return !this.#store.isUnlocked;
   }
   get isUnlocked(): boolean {
-    return this._store.isUnlocked;
+    return this.#store.isUnlocked;
   }
 
   /** `true` if this account holds every key in CORE_KEYS. Legacy accounts may not — see `missingKeys()` / `addKeys()`. */
   get isCoreComplete(): boolean {
-    return this._store.hasAll(CORE_KEYS);
+    return this.#store.hasAll(CORE_KEYS);
   }
 
   /** `true` if this account is on Argon2id *and* has ML-KEM-768 keys. */
@@ -326,13 +326,13 @@ export class MajikKey {
 
   /** Is this key present on the account? Works while locked. Derived views (web3:sol) count when their source key exists. */
   hasKey(id: KeyId): boolean {
-    if (this._store.has(id)) return true;
+    if (this.#store.has(id)) return true;
     const def = getAlgorithm(id);
     return (
       !!def &&
       def.kind === "derived" &&
       !!def.derivedFrom &&
-      this._store.has(def.derivedFrom)
+      this.#store.has(def.derivedFrom)
     );
   }
 
@@ -378,8 +378,8 @@ export class MajikKey {
 
   /** Public key bytes for `id`. Works while locked (derived views need an unlocked account). */
   getPublicKey(id: KeyId): Uint8Array {
-    if (this._store.has(id)) return this._store.getPublicKey(id);
-    if (id === KeyId.SOL && this._store.has(KeyId.ED25519))
+    if (this.#store.has(id)) return this.#store.getPublicKey(id);
+    if (id === KeyId.SOL && this.#store.has(KeyId.ED25519))
       return this.getSolanaKeypairMaterial().publicKey;
     throw new MajikKeyError(`No "${id}" key on this account`);
   }
@@ -393,7 +393,7 @@ export class MajikKey {
   getPrivateKey(id: KeyId): Uint8Array;
   getPrivateKey(id?: KeyId): X25519RawKey | Uint8Array {
     if (id === undefined) return { raw: this._requireSecret(KeyId.X25519) };
-    if (id === KeyId.SOL && this._store.has(KeyId.ED25519))
+    if (id === KeyId.SOL && this.#store.has(KeyId.ED25519))
       return this.getSolanaKeypairMaterial().secretKey;
     return this._requireSecret(id);
   }
@@ -415,7 +415,7 @@ export class MajikKey {
       throw new MajikKeyError("MajikKey is locked. Call unlock() first.");
     }
 
-    const slot = this._store.slot(id);
+    const slot = this.#store.slot(id);
 
     if (!slot) {
       throw new MajikKeyError(
@@ -424,7 +424,7 @@ export class MajikKey {
       );
     }
 
-    const secret = this._store.peekSecretKey(id);
+    const secret = this.#store.peekSecretKey(id);
 
     if (!secret) {
       if (id === KeyId.BTC) {
@@ -442,50 +442,50 @@ export class MajikKey {
     // peekSecretKey() is intentionally a detached snapshot. The long-lived
     // account API exposes its live buffer only through getSecretKey().
     secureFill.call(secret, 0);
-    return this._store.getSecretKey(id);
+    return this.#store.getSecretKey(id);
   }
 
   // ── Deprecated per-algorithm getters (wrappers over the registry) ───────────
 
   /** @deprecated Use `getPublicKey(KeyId.ML_KEM_768)`. */
   get mlKemPublicKey(): MLKEM768RawPublicKey {
-    return (this._store.has(KeyId.ML_KEM_768)
-      ? this._store.getPublicKey(KeyId.ML_KEM_768)
+    return (this.#store.has(KeyId.ML_KEM_768)
+      ? this.#store.getPublicKey(KeyId.ML_KEM_768)
       : undefined) as unknown as MLKEM768RawPublicKey;
   }
   /** @deprecated Use `getPrivateKey(KeyId.ML_KEM_768)`. */
   get mlKemSecretKey(): Uint8Array | undefined {
-    return this._store.peekSecretKey(KeyId.ML_KEM_768);
+    return this.#store.peekSecretKey(KeyId.ML_KEM_768);
   }
   /** @deprecated Use `hasKey(KeyId.ML_KEM_768)`. */
   get hasMlKem(): boolean {
-    return this._store.has(KeyId.ML_KEM_768);
+    return this.#store.has(KeyId.ML_KEM_768);
   }
   /** @deprecated Use `getPublicKey(KeyId.ED25519)`. */
   get edPublicKey(): ED25519RawPublicKey | undefined {
-    return this._store.has(KeyId.ED25519)
-      ? this._store.getPublicKey(KeyId.ED25519)
+    return this.#store.has(KeyId.ED25519)
+      ? this.#store.getPublicKey(KeyId.ED25519)
       : undefined;
   }
   /** @deprecated Use `getPublicKey(KeyId.ML_DSA_87)`. */
   get mlDsaPublicKey(): MLDSA87RawPublicKey | undefined {
-    return this._store.has(KeyId.ML_DSA_87)
-      ? this._store.getPublicKey(KeyId.ML_DSA_87)
+    return this.#store.has(KeyId.ML_DSA_87)
+      ? this.#store.getPublicKey(KeyId.ML_DSA_87)
       : undefined;
   }
   /** @deprecated Use `hasKeys([KeyId.ED25519, KeyId.ML_DSA_87])`. */
   get hasSigningKeys(): boolean {
-    return this._store.has(KeyId.ED25519) && this._store.has(KeyId.ML_DSA_87);
+    return this.#store.has(KeyId.ED25519) && this.#store.has(KeyId.ML_DSA_87);
   }
   /** @experimental @deprecated Use `getPublicKey(KeyId.BTC)`. */
   get btcPublicKey(): BitcoinRawPublicKey | undefined {
-    return this._store.has(KeyId.BTC)
-      ? this._store.getPublicKey(KeyId.BTC)
+    return this.#store.has(KeyId.BTC)
+      ? this.#store.getPublicKey(KeyId.BTC)
       : undefined;
   }
   /** @experimental @deprecated Use `hasKey(KeyId.BTC)`. */
   get hasBitcoin(): boolean {
-    return this._store.has(KeyId.BTC);
+    return this.#store.has(KeyId.BTC);
   }
 
   /** @deprecated Use `getPrivateKey(KeyId.ML_KEM_768)`. */
@@ -750,7 +750,7 @@ export class MajikKey {
       );
 
     const secretKeys: Record<string, string> = {};
-    const exportedSecrets = this._store.exportSecrets();
+    const exportedSecrets = this.#store.exportSecrets();
     try {
       for (const [id, secret] of exportedSecrets)
         secretKeys[id] = arrayToBase64(secret);
@@ -758,14 +758,14 @@ export class MajikKey {
       for (const secret of exportedSecrets.values()) secureFill.call(secret, 0);
     }
 
-    const s = (id: KeyId) => this._store.getSecretKey(id);
+    const s = (id: KeyId) => this.#store.getSecretKey(id);
     return {
       ...this.toJSON(),
       privateKeyBase64: arrayToBase64(s(KeyId.X25519)),
       mlKemSecretKeyBase64: arrayToBase64(s(KeyId.ML_KEM_768)),
       edSecretKeyBase64: arrayToBase64(s(KeyId.ED25519)),
       mlDsaSecretKeyBase64: arrayToBase64(s(KeyId.ML_DSA_87)),
-      btcSecretKeyBase64: this._store.has(KeyId.BTC)
+      btcSecretKeyBase64: this.#store.has(KeyId.BTC)
         ? arrayToBase64(s(KeyId.BTC))
         : undefined,
       secretKeys,
@@ -1066,7 +1066,7 @@ export class MajikKey {
       // Resolve the entire request before deriving or mutating anything.
       const resolved = resolveRequestedKeys(ids);
       const toAdd = [...new Set(ids)].filter(
-        (id) => resolved.includes(id) && !this._store.has(id),
+        (id) => resolved.includes(id) && !this.#store.has(id),
       );
       if (toAdd.length === 0) return [];
 
@@ -1079,7 +1079,7 @@ export class MajikKey {
       aesKey = await MajikKey._deriveVaultKey(passphrase, salt);
       seed64 = await mnemonicToSeed(mnemonic);
 
-      const x25519Slot = this._store.slot(KeyId.X25519);
+      const x25519Slot = this.#store.slot(KeyId.X25519);
       if (!x25519Slot?.encryptedSecretKey) {
         throw new MajikKeyError("Account has no encrypted X25519 key");
       }
@@ -1121,7 +1121,7 @@ export class MajikKey {
         slots.push(slot);
       }
 
-      this._store.addMany(slots);
+      this.#store.addMany(slots);
       committed = true;
       return toAdd;
     } catch (err) {
@@ -1204,7 +1204,7 @@ export class MajikKey {
           `"${id}" is not an enabled keypair namespace in this version.`,
         );
       }
-      if (this._store.has(id)) {
+      if (this.#store.has(id)) {
         throw new MajikKeyError(`"${id}" already exists on this account`);
       }
       if (!this.isArgon2id) {
@@ -1230,7 +1230,7 @@ export class MajikKey {
       // re-deriving the identity key anchored in the account fingerprint.
       identityDerived = deriveKeys(seed64, [KeyId.X25519]);
       const identity = identityDerived.get(KeyId.X25519);
-      const x25519Slot = this._store.slot(KeyId.X25519);
+      const x25519Slot = this.#store.slot(KeyId.X25519);
       if (
         !identity ||
         !x25519Slot ||
@@ -1294,7 +1294,7 @@ export class MajikKey {
 
       // Match the store's current state: locked stores receive only ciphertext.
       if (this.isUnlocked) pendingSlot.secretKey = privateKey.slice();
-      this._store.add(pendingSlot);
+      this.#store.add(pendingSlot);
       registered = true;
       return id;
     } catch (err) {
@@ -1329,11 +1329,11 @@ export class MajikKey {
   // ── LOCK / UNLOCK ────────────────────────────────────────────────────────────
 
   lock(): this {
-    this._store.lock();
-    if (this._solanaKeypairMaterial) {
-      secureFill.call(this._solanaKeypairMaterial.secretKey, 0);
+    this.#store.lock();
+    if (this.#solanaKeypairMaterial) {
+      secureFill.call(this.#solanaKeypairMaterial.secretKey, 0);
     }
-    this._solanaKeypairMaterial = undefined;
+    this.#solanaKeypairMaterial = undefined;
     return this;
   }
 
@@ -1359,7 +1359,7 @@ export class MajikKey {
             salt,
             KDF_VERSION.ARGON2ID,
           );
-        this._store.unlock((slot) =>
+        this.#store.unlock((slot) =>
           slot.id === KeyId.X25519 ? primaryKey : argonKey!,
         );
         return this;
@@ -1390,12 +1390,12 @@ export class MajikKey {
       try {
         plaintext = KeyStore.open(
           key,
-          this._store.slot(KeyId.X25519)!.encryptedSecretKey!,
+          this.#store.slot(KeyId.X25519)!.encryptedSecretKey!,
           "private key",
         );
         validated = validateKeypairInput({
           id: KeyId.X25519,
-          public: this._store.getPublicKey(KeyId.X25519),
+          public: this.#store.getPublicKey(KeyId.X25519),
           private: plaintext,
         });
         return true;
@@ -1444,11 +1444,11 @@ export class MajikKey {
   }
 
   private _hasNonX25519Blobs(): boolean {
-    return this._store
+    return this.#store
       .ids()
       .some(
         (id) =>
-          id !== KeyId.X25519 && !!this._store.slot(id)?.encryptedSecretKey,
+          id !== KeyId.X25519 && !!this.#store.slot(id)?.encryptedSecretKey,
       );
   }
 
@@ -1486,11 +1486,11 @@ export class MajikKey {
         newSalt,
         KDF_VERSION.ARGON2ID,
       );
-      const blobs = this._store.prepareReseal(
+      const blobs = this.#store.prepareReseal(
         (slot) => (slot.id === KeyId.X25519 ? oldPrimary! : oldArgon!),
         newKey,
       );
-      this._store.commitReseal(blobs);
+      this.#store.commitReseal(blobs);
       this._salt = arrayToBase64(newSalt);
       this._kdfVersion = KDF_VERSION.ARGON2ID;
     } finally {
@@ -1522,8 +1522,8 @@ export class MajikKey {
       kdfVersion: this._kdfVersion,
       mnemonicLanguage: this._mnemonicLanguage,
       keysVersion: KEYS_VERSION,
-      keys: this._store.toEntries(),
-      ...(legacy ? this._store.toLegacyJSON() : {}),
+      keys: this.#store.toEntries(),
+      ...(legacy ? this.#store.toLegacyJSON() : {}),
     } as MajikKeyJSON;
   }
 
@@ -1619,7 +1619,7 @@ export class MajikKey {
       throw new MajikKeyError(
         "Cannot convert locked MajikKey to KeyIdentity. Unlock first.",
       );
-    const blob = this._store.slot(KeyId.X25519)!.encryptedSecretKey!;
+    const blob = this.#store.slot(KeyId.X25519)!.encryptedSecretKey!;
     return {
       id: this._id,
       publicKey: { ...this._publicKey, raw: this._publicKey.raw.slice() },
@@ -1631,11 +1631,11 @@ export class MajikKey {
       mlKemPublicKey: this.mlKemPublicKey,
       mlKemSecretKey: this.mlKemSecretKey,
       edPublicKey: this.edPublicKey,
-      edSecretKey: this._store.peekSecretKey(KeyId.ED25519),
+      edSecretKey: this.#store.peekSecretKey(KeyId.ED25519),
       mlDsaPublicKey: this.mlDsaPublicKey,
-      mlDsaSecretKey: this._store.peekSecretKey(KeyId.ML_DSA_87),
+      mlDsaSecretKey: this.#store.peekSecretKey(KeyId.ML_DSA_87),
       btcPublicKey: this.btcPublicKey,
-      btcSecretKey: this._store.peekSecretKey(KeyId.BTC),
+      btcSecretKey: this.#store.peekSecretKey(KeyId.BTC),
     };
   }
 
@@ -1649,7 +1649,7 @@ export class MajikKey {
       publicKey: this._publicKeyBase64,
       fingerprint: this._fingerprint,
       encryptedPrivateKey: arrayToBase64(
-        this._store.slot(KeyId.X25519)!.encryptedSecretKey!,
+        this.#store.slot(KeyId.X25519)!.encryptedSecretKey!,
       ),
       salt: this._salt,
     };
@@ -1984,21 +1984,21 @@ export class MajikKey {
 
     const solanaMaterial = this._getOrDeriveSolanaMaterial();
 
-    const btcSecret = this._store.peekSecretKey(KeyId.BTC);
+    const btcSecret = this.#store.peekSecretKey(KeyId.BTC);
     const btcMaterial: BitcoinKeypairMaterial | undefined =
-      btcSecret && this._store.has(KeyId.BTC)
+      btcSecret && this.#store.has(KeyId.BTC)
         ? {
             privateKey: btcSecret,
-            publicKey: this._store.getPublicKey(KeyId.BTC),
+            publicKey: this.#store.getPublicKey(KeyId.BTC),
           }
         : undefined;
 
-    const ethSecret = this._store.peekSecretKey(KeyId.ETH);
+    const ethSecret = this.#store.peekSecretKey(KeyId.ETH);
     const ethMaterial: EthereumKeypairMaterial | undefined =
-      ethSecret && this._store.has(KeyId.ETH)
+      ethSecret && this.#store.has(KeyId.ETH)
         ? {
             privateKey: ethSecret,
-            publicKey: this._store.getPublicKey(KeyId.ETH),
+            publicKey: this.#store.getPublicKey(KeyId.ETH),
           }
         : undefined;
 
@@ -2037,7 +2037,7 @@ export class MajikKey {
 
   /** @experimental True if this MajikKey can currently produce Bitcoin material (unlocked + has a Bitcoin key). */
   get hasBitcoinKeypair(): boolean {
-    return this._store.peekSecretKey(KeyId.BTC) !== undefined;
+    return this.#store.peekSecretKey(KeyId.BTC) !== undefined;
   }
 
   /**
@@ -2053,7 +2053,7 @@ export class MajikKey {
     if (!options?.standard && !options?.path) {
       return {
         privateKey: this.getBtcSecretKey(),
-        publicKey: this._store.getPublicKey(KeyId.BTC),
+        publicKey: this.#store.getPublicKey(KeyId.BTC),
       };
     }
     throw new MajikKeyError(
@@ -2085,7 +2085,7 @@ export class MajikKey {
 
   /** @experimental True if this account has a stored Ethereum key (works while locked). */
   get hasEthereum(): boolean {
-    return this._store.has(KeyId.ETH);
+    return this.#store.has(KeyId.ETH);
   }
 
   /**
@@ -2093,18 +2093,18 @@ export class MajikKey {
    * address MetaMask shows for this mnemonic). Public-only, so it works while locked.
    */
   getEthereumAddress(): string {
-    if (!this._store.has(KeyId.ETH))
+    if (!this.#store.has(KeyId.ETH))
       throw new MajikKeyError(
         "No Ethereum key — add it with addKeys([KeyId.ETH], mnemonic, passphrase).",
       );
-    return ethereumAddressFromPublicKey(this._store.getPublicKey(KeyId.ETH));
+    return ethereumAddressFromPublicKey(this.#store.getPublicKey(KeyId.ETH));
   }
 
   /** @experimental Raw Ethereum keypair material. Requires an unlocked account. */
   getEthereumKeypairMaterial(): EthereumKeypairMaterial {
     return {
       privateKey: this._requireSecret(KeyId.ETH),
-      publicKey: this._store.getPublicKey(KeyId.ETH),
+      publicKey: this.#store.getPublicKey(KeyId.ETH),
     };
   }
 
@@ -2117,19 +2117,19 @@ export class MajikKey {
 
   /** @experimental True if this MajikKey can currently produce a Solana keypair (unlocked + has Ed25519). */
   get hasSolanaKeypair(): boolean {
-    return this._store.peekSecretKey(KeyId.ED25519) !== undefined;
+    return this.#store.peekSecretKey(KeyId.ED25519) !== undefined;
   }
 
   private _getOrDeriveSolanaMaterial(): SolanaKeypairMaterial {
-    const ed = this._store.peekSecretKey(KeyId.ED25519);
+    const ed = this.#store.peekSecretKey(KeyId.ED25519);
     if (!ed)
       throw new MajikKeyError(
         "No Ed25519 secret key — MajikKey must be unlocked and have signing keys.",
       );
-    if (!this._solanaKeypairMaterial) {
-      this._solanaKeypairMaterial = deriveSolanaKeypairFromEdSecretKey(ed);
+    if (!this.#solanaKeypairMaterial) {
+      this.#solanaKeypairMaterial = deriveSolanaKeypairFromEdSecretKey(ed);
     }
-    return this._solanaKeypairMaterial;
+    return this.#solanaKeypairMaterial;
   }
 
   /** @experimental Raw Solana keypair material. `reuseMessageKey: true` reuses the message-signing Ed25519 key. */
