@@ -32,6 +32,7 @@ import {
 } from "./core/crypto/crypto-provider.js";
 import {
   MajikContactData,
+  MajikContactDataV2,
   MajikContactMeta,
 } from "@majikah/majik-contact";
 import { MajikContact } from "@majikah/majik-contact";
@@ -1808,8 +1809,16 @@ export class MajikKey {
   }
 
   /**
-   * Converts the MajikKey to a MajikContact.
-   * You can pass a custom metadata type if needed, e.g., toContact<MyMeta>()
+   * Converts the MajikKey to a MajikContact using the algorithm-indexed V2
+   * data model. Every currently available public key is copied into the
+   * contact's `keys` collection; private keys are never included.
+   *
+   * You can pass a custom metadata type, e.g. `toContact<MyMeta>()`.
+   *
+   * @remarks
+   * The default path emits V2-compatible Contact data. The optional custom
+   * Contact-class overload remains on the legacy `MajikContactData` shape
+   * for source compatibility with existing subclasses.
    */
   toContact<TMeta extends MajikContactMeta = MajikContactMeta>(
     initialMeta?: Partial<TMeta>,
@@ -1822,14 +1831,33 @@ export class MajikKey {
     ContactClass: new (data: MajikContactData<TMeta>) => TContact,
     initialMeta?: Partial<TMeta>,
   ): TContact;
-  /** Shared implementation for the default and custom-contact overloads above. */
+  /** Shared implementation for the default V2 and legacy custom-contact paths. */
   toContact(arg1?: unknown, arg2?: unknown): MajikContact<any> {
-    const ContactClass = (
-      typeof arg1 === "function" ? arg1 : MajikContact
-    ) as new (data: MajikContactData<any>) => MajikContact<any>;
     const initialMeta = (typeof arg1 === "function" ? arg2 : arg1) as
       | Partial<MajikContactMeta>
       | undefined;
+
+    // The default Contact integration now exports the entire available key
+    // registry through its canonical V2 collection. This includes additional
+    // algorithms enabled on the account, not just the historical four fields.
+    if (typeof arg1 !== "function") {
+      const data: MajikContactDataV2<any> = {
+        id: this.#id,
+        fingerprint: this.#fingerprint,
+        keys: this.availableKeys().map((id) => ({
+          id,
+          publicKey: arrayToBase64(this.getPublicKey(id)),
+        })),
+        meta: { label: this.#label, ...initialMeta },
+      };
+      return new MajikContact(data);
+    }
+
+    // Preserve the historical custom-class extension point. Existing
+    // subclasses may still declare constructors that accept MajikContactData.
+    const ContactClass = arg1 as new (
+      data: MajikContactData<any>,
+    ) => MajikContact<any>;
 
     return new ContactClass({
       id: this.#id,
