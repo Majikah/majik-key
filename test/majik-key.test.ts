@@ -892,6 +892,21 @@ describe("MajikKey", () => {
       expect(seen.meta.label).toBe("ignored-default"); // initialMeta overrides the key's label
       expect(majikKey.toContact()).toBeInstanceOf(MajikContact);
 
+      const indexedContact = majikKey.toContact();
+      const expectedIndexedKeys = majikKey
+        .availableKeys()
+        .map((id) => ({
+          id,
+          publicKey: arrayToBase64(majikKey.getPublicKey(id)),
+        }))
+        .sort((left, right) =>
+          left.id < right.id ? -1 : left.id > right.id ? 1 : 0,
+        );
+      expect(indexedContact.getPublicKeys()).toEqual(expectedIndexedKeys);
+      expect(indexedContact.fingerprint).toBe(majikKey.fingerprint);
+      expect(indexedContact.id).toBe(majikKey.id);
+      expect(indexedContact.getPublicKeys().length).toBeGreaterThan(4);
+
       const ident = majikKey.toKeyIdentity();
       expect(ident.fingerprint).toBe(majikKey.fingerprint);
       expect(ident.privateKey.raw).toEqual(
