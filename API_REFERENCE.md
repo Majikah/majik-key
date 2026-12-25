@@ -89,7 +89,25 @@ A `MajikKey` is an account with public-key registry entries and passphrase-encry
 
 ### Web3 methods (experimental)
 
-The class exposes a `web3` namespace and Bitcoin, Ethereum, and Solana accessors for key material, addresses, signing, and wallet interoperability. Web3 key identifiers are experimental. Consult installed declarations and the [Installation Guide](./INSTALLATION_GUIDE.md) for optional peer dependencies and examples. This is not a wallet security certification.
+The following integration methods are annotated `@experimental`; the registry status of an identifier is a separate property.
+
+| API | Description |
+|---|---|
+| `web3` | Return the Web3 namespace when the account is unlocked and its Solana source key is available; otherwise `undefined`. |
+| `hasBitcoinKeypair`, `hasBitcoin` | Bitcoin-key presence / unlocked-material checks. |
+| `getBitcoinKeypairMaterial(options?)` | Return raw stored Bitcoin keypair material; requires unlocked state. Standard BIP-84 derivation is a separate mnemonic-based operation. |
+| `getBitcoinWIF(options?)` | Export the stored Bitcoin key as WIF. This is private-key material. |
+| `deriveStandardBitcoinFromMnemonic(mnemonic, language?)` | Static helper for the standard BIP-84 Bitcoin keypair. Returns raw private-key material. |
+| `hasEthereum` | Check whether the account has an Ethereum key. |
+| `getEthereumAddress()` | Return the EIP-55 address; public-only and works while locked. |
+| `getEthereumKeypairMaterial()` | Return raw Ethereum keypair material; requires unlocked state. |
+| `getEthereumPrivateKeyHex()` | Export the private key as 0x-prefixed hex. |
+| `hasSolanaKeypair` | Check whether unlocked Ed25519 material is available for the Solana view. |
+| `getSolanaKeypairMaterial(options?)` | Return derived Solana material; `reuseMessageKey: true` reuses the Ed25519 key. |
+| `getSolanaKeypair(options?)` | Create a native `@solana/kit` keypair (optional peer dependency). |
+| `getSolanaAddress(options?)` | Return the Base58 address without requiring `@solana/kit`. |
+
+See [Installation Guide](./INSTALLATION_GUIDE.md) for usage and optional peer dependencies. These APIs are experimental and are not a wallet security certification.
 
 ## Registry exports
 

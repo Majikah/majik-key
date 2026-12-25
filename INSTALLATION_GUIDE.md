@@ -1,6 +1,6 @@
 # Installation and Developer Guide
 
-This guide explains common Majik Key workflows in plain language and provides TypeScript examples you can adapt directly. Examples build on the variables introduced in earlier sections; application-specific functions such as `obtainPassphraseFromYourSecretManager`, `writePrivateFile`, and `signMessage` are placeholders for your application's secure input, storage, and signing code.
+This guide explains common Majik Key workflows in plain language and provides TypeScript examples you can adapt directly. Examples build on variables introduced earlier. Imports are repeated where useful and can be consolidated when you put the examples in one file. Application-specific functions such as `obtainPassphraseFromYourSecretManager`, `writePrivateFile`, and `signMessage` are placeholders for your secure input, storage, and signing code.
 
 ## 1. Install
 
@@ -173,7 +173,7 @@ This backup is encrypted. The import flow checks that the supplied phrase belong
 
 ## 10. JSON, PNG, and ZIP recovery backups
 
-    import { MajikKey, MajikKeyBackup } from "@majikah/majik-key";
+    import { MajikKey } from "@majikah/majik-key";
 
 `MajikKeyBackup` packages a recovery phrase in a portable backup object. Its seed is plaintext, so the JSON, PNG, and ZIP outputs are all sensitive recovery credentials.
 
@@ -302,10 +302,52 @@ Only use this narrow workflow when loading an identity from a trusted secrets ma
 
 Anyone holding dangerous JSON has control of the account.
 
-## 16. Verify a passphrase without unlocking
+## 17. Verify a passphrase without unlocking
 
     const valid = await account.verify(candidatePassphrase);
     // true or false; the account lock state is not changed.
+
+## 16. Optional Web3 wallet integrations
+
+Bitcoin, Ethereum, and Solana integrations are annotated experimental. Select `KeyId.BTC` and/or `KeyId.ETH` when creating an account. Solana is a derived view over the core Ed25519 key.
+
+    import { KeyId, MajikKey } from "@majikah/majik-key";
+
+    const account = await MajikKey.create(mnemonic, passphrase, "Wallet identity", {
+      keys: [KeyId.BTC, KeyId.ETH],
+    });
+
+    // Ethereum's EIP-55 address is public information and works while locked.
+    const ethereumAddress = account.getEthereumAddress();
+
+    await account.unlock(passphrase);
+
+    // Private exports: treat WIF and private-key hex as wallet credentials.
+    const bitcoinWif = account.getBitcoinWIF();
+    const ethereumPrivateKeyHex = account.getEthereumPrivateKeyHex();
+
+    // Solana address derives from the account's Ed25519 key.
+    const solanaAddress = account.getSolanaAddress();
+
+    account.lock();
+
+Bitcoin's stored account key uses Majik's domain-separated derivation path. It is not the standard BIP-84 path used by generic wallets. If you explicitly need the standard BIP-84 key for this mnemonic, use the separate static helper; its returned private key is raw secret material and should be cleared after use.
+
+    const standardBitcoin = await MajikKey.deriveStandardBitcoinFromMnemonic(mnemonic);
+    const standardBitcoinPublicKey = standardBitcoin.publicKey;
+    const standardBitcoinPrivateKey = standardBitcoin.privateKey;
+
+    // Use the private key only for the immediate wallet operation.
+    standardBitcoinPrivateKey.fill(0);
+
+Solana's default key is derived from the Ed25519 secret using a separate derivation step. If an integration explicitly requires reusing the message-signing Ed25519 key itself, request `reuseMessageKey: true`. The Base58 address helper does not require `@solana/kit`; creating a native `@solana/kit` keypair does.
+
+    await account.unlock(passphrase);
+    const solanaKeypair = await account.getSolanaKeypair();
+    const solanaAddressAgain = account.getSolanaAddress();
+    account.lock();
+
+The Bitcoin address helper may require the optional `@scure/btc-signer` package; Solana keypair creation lazily loads `@solana/kit`. The Web3 namespace is available only when the account is unlocked and its Solana source key is available. Avoid exporting raw wallet private keys unless the receiving wallet or operation requires it.
 
 ## Security checklist
 
