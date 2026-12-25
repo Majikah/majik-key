@@ -1,6 +1,6 @@
 # Installation and Developer Guide
 
-This guide explains common Majik Key workflows in plain language and provides TypeScript examples you can adapt directly.
+This guide explains common Majik Key workflows in plain language and provides TypeScript examples you can adapt directly. Examples build on the variables introduced in earlier sections; application-specific functions such as `obtainPassphraseFromYourSecretManager`, `writePrivateFile`, and `signMessage` are placeholders for your application's secure input, storage, and signing code.
 
 ## 1. Install
 
@@ -77,6 +77,8 @@ The option is additive: core keys remain included, duplicates are removed, and i
 One account holding multiple algorithms is not automatically a hybrid signature or key exchange. A consuming protocol must define and review authenticated negotiation, downgrade protection, transcript binding, and the combiner. Do not concatenate or XOR keys to invent a hybrid construction.
 
 ## 5. Inspect public keys and key metadata
+
+    import { KeyId } from "@majikah/majik-key";
 
 Public-key information is available while the account is locked. Private-key access requires an unlocked account.
 
@@ -171,6 +173,8 @@ This backup is encrypted. The import flow checks that the supplied phrase belong
 
 ## 10. JSON, PNG, and ZIP recovery backups
 
+    import { MajikKey, MajikKeyBackup } from "@majikah/majik-key";
+
 \`MajikKeyBackup\` packages a recovery phrase in a portable backup object. Its seed is plaintext, so the JSON, PNG, and ZIP outputs are all sensitive recovery credentials.
 
     import { MajikKeyBackup } from "@majikah/majik-key";
@@ -222,6 +226,8 @@ Use only for a protected one-time transfer. Prefer safe account JSON or MJKKEY f
 
 ## 12. Export and import standalone keypairs
 
+    import { KeyId, MajikKeypair } from "@majikah/majik-key";
+
 Standalone keypair formats contain unencrypted private keys. Protect every export as you would the recovery phrase.
 
     await account.unlock(passphrase);
@@ -245,6 +251,8 @@ To add a standalone pair to an account, the library verifies that it matches the
 This is not a generic import path for unrelated keys. The key must be a supported stored algorithm and must be deterministically derived from the same account mnemonic.
 
 ## 13. Add algorithms to an existing account
+
+    import { KeyId } from "@majikah/majik-key";
 
 The library does not keep the mnemonic. Supply the original phrase and current passphrase to derive additional keys. The account must use Argon2id; migrate a legacy account first.
 
@@ -277,6 +285,8 @@ Migrate a legacy PBKDF2 account to Argon2id without changing the passphrase:
 Migration does not add missing algorithms. Use \`addKeys()\` with the original mnemonic for that.
 
 ## 15. Dangerous JSON for controlled server-side injection
+
+    import { MajikKey } from "@majikah/majik-key";
 
 \`toDangerousJSON()\` exports raw, unencrypted private keys in Base64 fields. It requires an unlocked account. \`fromDangerousJSON()\` reconstructs an unlocked account without passphrase-based decryption.
 
