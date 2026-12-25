@@ -438,3 +438,8 @@ the account and clears in-memory private-key buffers on exit, including normal
 terminal cancellation.
 
 Both mjkkey and majik-key are installed as executable names.
+
+
+## Developer documentation
+
+The CLI is one interface to the same account and key registry exposed by the TypeScript library. For application integration, mnemonic and account lifecycle examples, keypair serialization, and recovery workflows, see [INSTALLATION_GUIDE.md](./INSTALLATION_GUIDE.md) and [API_REFERENCE.md](./API_REFERENCE.md). For algorithm identifiers and maturity status, see the [README algorithm matrix](./README.md#algorithms-you-can-combine).

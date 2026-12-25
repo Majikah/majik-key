@@ -1758,10 +1758,6 @@ export class MajikKey {
     return MajikKeyMJKKEY.fromJSON(this.toJSON({ legacy: false })).toBytes();
   }
 
-  /** Serialize the safe-at-rest account representation to JSON text.
-   * @param pretty Set to `true` for indented, human-readable JSON.
-   * @returns JSON containing encrypted private-key material, never raw private keys.
-   */
   /** Serialize the safe-at-rest account representation as JSON text.
    * @param pretty Set to `true` to indent the output for human readability.
    * @returns JSON text containing encrypted secret material, never raw private keys.
