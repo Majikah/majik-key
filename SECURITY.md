@@ -515,3 +515,11 @@ Known-answer tests should cover each algorithm implementation, derivation
 profile, and serialized format. TypeScript and Rust implementations should share
 the same published test vectors before either implementation changes a
 cross-language derivation or wire-format rule.
+
+
+## Related developer documentation
+
+- [INSTALLATION_GUIDE.md](./INSTALLATION_GUIDE.md) — safe account lifecycle, import/export, backup, and locking examples.
+- [API_REFERENCE.md](./API_REFERENCE.md) — public interfaces and their security-sensitive behavior.
+- [CRYPTO_AGILITY.md](./CRYPTO_AGILITY.md) — permanent identifiers, derivation recipes, and compatibility rules.
+- [MJKKEY_SPEC.md](./MJKKEY_SPEC.md) — binary container requirements.
