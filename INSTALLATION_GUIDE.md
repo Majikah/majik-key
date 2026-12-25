@@ -17,7 +17,9 @@ The package is ESM. Use it from a TypeScript/JavaScript project that supports ES
 | PNG backup support | `@majikah/majik-bytes` |
 | ZIP backup support | `jszip` |
 
-Install only the optional packages for the features you use.
+Install only the optional packages for the features you use. To install all four optional integrations at once:
+
+    npm install @scure/btc-signer @solana/kit @majikah/majik-bytes jszip
 
 ## 2. Generate a recovery phrase
 
@@ -32,7 +34,7 @@ A recovery phrase (mnemonic or seed phrase) is the human-readable starting point
       throw new Error("Mnemonic has an invalid basic format");
     }
 
-The shape helper does not perform the full wordlist/checksum validation. Account creation and import perform full BIP-39 validation.
+The shape helper does not perform the full wordlist/checksum validation. Account creation and import perform full BIP-39 validation. The public API generates recovery phrases; it does not expose a general-purpose raw BIP-39 seed-byte export. Account derivation uses the phrase internally.
 
 ## 3. Create an account
 
