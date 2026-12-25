@@ -1,6 +1,13 @@
 # Majik Key
 
-[![npm](https://img.shields.io/npm/v/@majikah/majik-key)](https://www.npmjs.com/package/@majikah/majik-key) [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+[![Developed by Zelijah](https://img.shields.io/badge/Developed%20by-Zelijah-red?logo=github&logoColor=white&style=for-the-badge)](https://thezelijah.world) ![GitHub Sponsors](https://img.shields.io/github/sponsors/jedlsf?style=for-the-badge&label=Sponsors&link=https%3A%2F%2Fgithub.com%2Fsponsors%2Fjedlsf)
+
+![npm](https://img.shields.io/npm/v/@majikah/majik-key) ![npm downloads](https://img.shields.io/npm/dm/@majikah/majik-key) [![Socket Badge](https://badge.socket.dev/npm/package/@majikah/majik-key)](https://badge.socket.dev/npm/package/@majikah/majik-key) [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0) ![TypeScript](https://img.shields.io/badge/TypeScript-Ready-blue)
+
+[![IANA MJKKEY](https://img.shields.io/badge/IANA-vnd.majikah.mjkkey-green?style=for-the-badge)](https://www.iana.org/assignments/media-types/application/vnd.majikah.mjkkey)
+
+[![Zenodo](https://img.shields.io/badge/Technical%20Whitepaper-Zenodo-1682D4?style=for-the-badge&logo=zenodo&logoColor=white)](https://doi.org/10.5281/zenodo.23208491) [![Majikah](https://img.shields.io/badge/Read%20the%20Article-Majikah-EA7F05?style=for-the-badge)](https://majikah.solutions/articles/majik-key-whitepaper)
+
 
 **Majik Key** turns one BIP-39 recovery phrase into a portable, multi-algorithm cryptographic identity. It manages classical and post-quantum encryption and signing keys, optional Web3 wallet keys, encrypted storage, recovery, and account portability.
 
@@ -19,6 +26,13 @@ A single account can contain **multiple algorithms at the same time**. Select an
     npm install @majikah/majik-key
 
 See [INSTALLATION_GUIDE.md](./INSTALLATION_GUIDE.md) for optional dependencies and complete copy-ready workflows.
+
+### CLI Documentation
+
+For the complete command reference, installation instructions, key lifecycle workflows, supported algorithms, passphrase handling, export formats, recovery procedures, automation examples, exit codes, and security guidance, see the dedicated CLI documentation:
+
+[![Read the Majik Key CLI Documentation](https://img.shields.io/badge/Read_the_CLI_Documentation-EA7F05?style=for-the-badge)](./CLI_README.md)
+
 
 ## Quick start
 
@@ -156,6 +170,35 @@ Do not return secret bytes or handles that retain access to secrets from the cal
 - `@majikah/majik-key/web3` — Web3 integration types.
 - `@majikah/majik-key/cli` — CLI module.
 
+---
+
+## Contributing
+
+Contributions are welcome. Start with [CONTRIBUTING.md](./CONTRIBUTING.md) for the development setup and pull-request process. Please report security vulnerabilities using the private process in [SECURITY.md](./SECURITY.md), not a public issue.
+
+---
+
 ## License
 
-Apache-2.0. See [LICENSE](./LICENSE).
+[Apache-2.0](LICENSE) — free for personal and commercial use.
+
+---
+
+## Author
+
+Developed by **Josef Elijah Fabian (Zelijah)** | [Majikah Solutions OPC](https://majikah.solutions/about)
+
+**Developer**: [Josef Elijah Fabian](https://github.com/jedlsf)
+
+**GitHub**: [https://github.com/Majikah](https://github.com/Majikah)
+
+**Project Repository**: [https://github.com/Majikah/majik-key](https://github.com/Majikah/majik-key)
+
+---
+
+## Contact
+
+- **Business Email**: [business@majikah.solutions](mailto:business@majikah.solutions)
+- **Official Website**: [https://www.thezelijah.world](https://www.thezelijah.world)
+- **Majikah Ecosystem**: [https://majikah.solutions](https://majikah.solutions)
+
