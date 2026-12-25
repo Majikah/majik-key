@@ -12,10 +12,10 @@ The package is ESM. Use it from a TypeScript/JavaScript project that supports ES
 
 | Feature | Optional peer package |
 |---|---|
-| Bitcoin helpers | \`@scure/btc-signer\` |
-| Solana helpers | \`@solana/kit\` |
-| PNG backup support | \`@majikah/majik-bytes\` |
-| ZIP backup support | \`jszip\` |
+| Bitcoin helpers | `@scure/btc-signer` |
+| Solana helpers | `@solana/kit` |
+| PNG backup support | `@majikah/majik-bytes` |
+| ZIP backup support | `jszip` |
 
 Install only the optional packages for the features you use.
 
@@ -53,7 +53,7 @@ Do not hard-code a production passphrase. Keep the recovery phrase separate from
 
 ## 4. Choose and combine algorithms
 
-Every new account automatically includes X25519, Ed25519, ML-KEM-768 (FIPS 203), and ML-DSA-87 (FIPS 204). Add any number of optional identifiers with \`options.keys\`.
+Every new account automatically includes X25519, Ed25519, ML-KEM-768 (FIPS 203), and ML-DSA-87 (FIPS 204). Add any number of optional identifiers with `options.keys`.
 
     import { MajikKey, KeyId } from "@majikah/majik-key";
 
@@ -72,7 +72,7 @@ Every new account automatically includes X25519, Ed25519, ML-KEM-768 (FIPS 203),
       ],
     });
 
-The option is additive: core keys remain included, duplicates are removed, and identifiers are stored in registry order. Use \`MajikKey.supportedKeys()\` to ask the installed version what it can enable. See the [README matrix](./README.md#algorithms-you-can-combine) for every stable, experimental, reserved, and unsupported identifier.
+The option is additive: core keys remain included, duplicates are removed, and identifiers are stored in registry order. Use `MajikKey.supportedKeys()` to ask the installed version what it can enable. See the [README matrix](./README.md#algorithms-you-can-combine) for every stable, experimental, reserved, and unsupported identifier.
 
 One account holding multiple algorithms is not automatically a hybrid signature or key exchange. A consuming protocol must define and review authenticated negotiation, downgrade protection, transcript binding, and the combiner. Do not concatenate or XOR keys to invent a hybrid construction.
 
@@ -112,9 +112,9 @@ Locking wipes store-owned decrypted private-key buffers where the runtime permit
 
 Lock the account as soon as private-key operations are finished. Locking cannot guarantee forensic erasure of every copy made by application code or the JavaScript runtime.
 
-### Automatically lock with \`withAutoLock\`
+### Automatically lock with `withAutoLock`
 
-This helper requires an already-unlocked account. It waits for the callback to finish and locks in a \`finally\` block, even if the callback throws.
+This helper requires an already-unlocked account. It waits for the callback to finish and locks in a `finally` block, even if the callback throws.
 
     await account.unlock(passphrase);
 
@@ -129,7 +129,7 @@ Do not return secret bytes, live keypair handles, or other objects that preserve
 
 ## 7. Save and restore safe account JSON
 
-\`toJSON()\` and \`toString()\` contain public metadata and encrypted private-key blobs. They do not contain decrypted private keys or the plaintext mnemonic.
+`toJSON()` and `toString()` contain public metadata and encrypted private-key blobs. They do not contain decrypted private keys or the plaintext mnemonic.
 
     const jsonText = account.toString(true);
     await writePrivateFile("account.majik-key.json", jsonText);
@@ -175,7 +175,7 @@ This backup is encrypted. The import flow checks that the supplied phrase belong
 
     import { MajikKey, MajikKeyBackup } from "@majikah/majik-key";
 
-\`MajikKeyBackup\` packages a recovery phrase in a portable backup object. Its seed is plaintext, so the JSON, PNG, and ZIP outputs are all sensitive recovery credentials.
+`MajikKeyBackup` packages a recovery phrase in a portable backup object. Its seed is plaintext, so the JSON, PNG, and ZIP outputs are all sensitive recovery credentials.
 
     import { MajikKeyBackup } from "@majikah/majik-key";
 
@@ -207,7 +207,7 @@ The restored account is unlocked. Lock it after completing the recovery operatio
 
 ## 11. Plaintext mnemonic JSON export
 
-\`toMnemonicJSON()\` is a seed export, not an encrypted account format. It requires an unlocked account and returns the recovery phrase as a word array. An optional passphrase argument is also included as plaintext.
+`toMnemonicJSON()` is a seed export, not an encrypted account format. It requires an unlocked account and returns the recovery phrase as a word array. An optional passphrase argument is also included as plaintext.
 
     await account.unlock(passphrase);
     const document = account.toMnemonicJSON(mnemonic);
@@ -282,13 +282,13 @@ Migrate a legacy PBKDF2 account to Argon2id without changing the passphrase:
     await account.migrate(passphrase);
     console.log(account.isArgon2id); // true after migration
 
-Migration does not add missing algorithms. Use \`addKeys()\` with the original mnemonic for that.
+Migration does not add missing algorithms. Use `addKeys()` with the original mnemonic for that.
 
 ## 15. Dangerous JSON for controlled server-side injection
 
     import { MajikKey } from "@majikah/majik-key";
 
-\`toDangerousJSON()\` exports raw, unencrypted private keys in Base64 fields. It requires an unlocked account. \`fromDangerousJSON()\` reconstructs an unlocked account without passphrase-based decryption.
+`toDangerousJSON()` exports raw, unencrypted private keys in Base64 fields. It requires an unlocked account. `fromDangerousJSON()` reconstructs an unlocked account without passphrase-based decryption.
 
 Only use this narrow workflow when loading an identity from a trusted secrets manager into a controlled server process. Never write dangerous JSON to ordinary disk, logs, databases, or source control.
 
@@ -311,10 +311,10 @@ Anyone holding dangerous JSON has control of the account.
 
 - Keep the recovery phrase offline and separate from the encrypted account file.
 - Use a strong, unique passphrase; never hard-code it or log it.
-- Lock accounts after private-key operations; prefer \`withAutoLock()\` for scoped work.
+- Lock accounts after private-key operations; prefer `withAutoLock()` for scoped work.
 - Treat mnemonic JSON, recovery backups, dangerous JSON, and standalone keypair exports as plaintext secrets.
 - A successful parse does not prove who created a file or whether its account is trusted.
-- Use \`MajikKey.supportedKeys()\`; reserved identifiers are not enableable.
+- Use `MajikKey.supportedKeys()`; reserved identifiers are not enableable.
 - Do not claim a multi-key account is a hybrid protocol unless the consuming protocol defines and reviews the combination.
 
 See [SECURITY.md](./SECURITY.md) for the full security model and vulnerability reporting process.

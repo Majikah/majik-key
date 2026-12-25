@@ -29,7 +29,7 @@ Run relevant focused tests while developing, then run the full checks before req
     npm test
     npm run lint
 
-The package defines these commands individually; there is no \`npm run check\` aggregate script. Do not report a check as passing unless you ran it and observed its exit status.
+The package defines these commands individually; there is no `npm run check` aggregate script. Do not report a check as passing unless you ran it and observed its exit status.
 
 Changes to derivation, key serialization, or recovery formats require deterministic vectors and compatibility tests. TypeScript and Rust implementations must agree on shared recipes and wire formats before a cross-language contract changes.
 
