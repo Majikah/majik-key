@@ -178,12 +178,6 @@ Contributions are welcome. Start with [CONTRIBUTING.md](./CONTRIBUTING.md) for t
 
 ---
 
-## Project resources
-
-- Technical whitepaper: [Zenodo](https://doi.org/10.5281/zenodo.23208491)
-- Project article: [Majikah](https://majikah.solutions/articles/majik-key-whitepaper)
-- Maintainer: [Zelijah](https://thezelijah.world)
-
 ## License
 
 [Apache-2.0](LICENSE) — free for personal and commercial use.
