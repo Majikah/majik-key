@@ -156,6 +156,12 @@ Do not return secret bytes or handles that retain access to secrets from the cal
 - `@majikah/majik-key/web3` — Web3 integration types.
 - `@majikah/majik-key/cli` — CLI module.
 
+## Project resources
+
+- Technical whitepaper: [Zenodo](https://doi.org/10.5281/zenodo.23208491)
+- Project article: [Majikah](https://majikah.solutions/articles/majik-key-whitepaper)
+- Maintainer: [Zelijah](https://thezelijah.world)
+
 ## License
 
 Apache-2.0. See [LICENSE](./LICENSE).
