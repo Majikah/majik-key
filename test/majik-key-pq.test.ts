@@ -92,20 +92,26 @@ describe("new algorithms on MajikKey", () => {
     expect(composite.public).toHaveLength(2017);
     expect(composite.private).toHaveLength(64);
     expect(composite.public[1952]).toBe(0x04);
-    expect(p256.utils.isValidSecretKey(composite.private.subarray(32, 64))).toBe(true);
+    expect(
+      p256.utils.isValidSecretKey(composite.private.subarray(32, 64)),
+    ).toBe(true);
     expect(composite.public.subarray(1952)).toEqual(
       p256.getPublicKey(composite.private.subarray(32, 64), false),
     );
     const exported = k.toJSON({ legacy: false });
     const restored = MajikKey.fromJSON(exported);
     await restored.unlock(PASS);
-    expect(restored.getPublicKey(KeyId.COMPOSITE_ML_DSA_65_ECDSA_P256)).toEqual(composite.public);
-    expect(restored.getPrivateKey(KeyId.COMPOSITE_ML_DSA_65_ECDSA_P256)).toEqual(composite.private);
+    expect(restored.getPublicKey(KeyId.COMPOSITE_ML_DSA_65_ECDSA_P256)).toEqual(
+      composite.public,
+    );
+    expect(
+      restored.getPrivateKey(KeyId.COMPOSITE_ML_DSA_65_ECDSA_P256),
+    ).toEqual(composite.private);
   });
 
   it("creates an independent RFC 10073 ML-DSA-65 + Ed25519 composite keypair", async () => {
     const k = await MajikKey.create(H.mnemonic, PASS, "composite", {
-      keys: [KeyId.COMPOSITE_ML_DSA_65_ED25519],
+      keys: [KeyId.ML_DSA_65, KeyId.COMPOSITE_ML_DSA_65_ED25519],
     });
     const composite = k.getKeypair(KeyId.COMPOSITE_ML_DSA_65_ED25519);
     expect(composite.public).toHaveLength(1984);
@@ -118,8 +124,12 @@ describe("new algorithms on MajikKey", () => {
     try {
       expect(composite.public.subarray(0, 1952)).toEqual(ml.publicKey);
       expect(composite.public.subarray(1952)).toEqual(ed.publicKey);
-      expect(composite.public.subarray(0, 1952)).not.toEqual(k.getPublicKey(KeyId.ML_DSA_65));
-      expect(composite.public.subarray(1952)).not.toEqual(k.getPublicKey(KeyId.ED25519));
+      expect(composite.public.subarray(0, 1952)).not.toEqual(
+        k.getPublicKey(KeyId.ML_DSA_65),
+      );
+      expect(composite.public.subarray(1952)).not.toEqual(
+        k.getPublicKey(KeyId.ED25519),
+      );
     } finally {
       ml.secretKey.fill(0);
       ed.secretKey.fill(0);
@@ -129,8 +139,12 @@ describe("new algorithms on MajikKey", () => {
     const exported = k.toJSON({ legacy: false });
     const restored = MajikKey.fromJSON(exported);
     await restored.unlock(PASS);
-    expect(restored.getPublicKey(KeyId.COMPOSITE_ML_DSA_65_ED25519)).toEqual(composite.public);
-    expect(restored.getPrivateKey(KeyId.COMPOSITE_ML_DSA_65_ED25519)).toEqual(composite.private);
+    expect(restored.getPublicKey(KeyId.COMPOSITE_ML_DSA_65_ED25519)).toEqual(
+      composite.public,
+    );
+    expect(restored.getPrivateKey(KeyId.COMPOSITE_ML_DSA_65_ED25519)).toEqual(
+      composite.private,
+    );
   });
   it("creates an independent RFC 10073 ML-DSA-44 + Ed25519 composite keypair", async () => {
     const k = await MajikKey.create(H.mnemonic, PASS, "composite-44", {
@@ -147,8 +161,12 @@ describe("new algorithms on MajikKey", () => {
     try {
       expect(composite.public.subarray(0, 1312)).toEqual(ml.publicKey);
       expect(composite.public.subarray(1312)).toEqual(ed.publicKey);
-      expect(composite.public.subarray(0, 1312)).not.toEqual(k.getPublicKey(KeyId.ML_DSA_44));
-      expect(composite.public.subarray(1312)).not.toEqual(k.getPublicKey(KeyId.ED25519));
+      expect(composite.public.subarray(0, 1312)).not.toEqual(
+        k.getPublicKey(KeyId.ML_DSA_44),
+      );
+      expect(composite.public.subarray(1312)).not.toEqual(
+        k.getPublicKey(KeyId.ED25519),
+      );
     } finally {
       ml.secretKey.fill(0);
       ed.secretKey.fill(0);
@@ -158,7 +176,11 @@ describe("new algorithms on MajikKey", () => {
     const exported = k.toJSON({ legacy: false });
     const restored = MajikKey.fromJSON(exported);
     await restored.unlock(PASS);
-    expect(restored.getPublicKey(KeyId.COMPOSITE_ML_DSA_44_ED25519)).toEqual(composite.public);
-    expect(restored.getPrivateKey(KeyId.COMPOSITE_ML_DSA_44_ED25519)).toEqual(composite.private);
+    expect(restored.getPublicKey(KeyId.COMPOSITE_ML_DSA_44_ED25519)).toEqual(
+      composite.public,
+    );
+    expect(restored.getPrivateKey(KeyId.COMPOSITE_ML_DSA_44_ED25519)).toEqual(
+      composite.private,
+    );
   });
 });
