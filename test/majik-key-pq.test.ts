@@ -159,7 +159,10 @@ describe("new algorithms on MajikKey", () => {
     expect(restored.getPrivateKey(KeyId.COMPOSITE_ML_DSA_65_ED25519)).toEqual(
       composite.private,
     );
+    restored.lock();
+    k.lock();
   });
+
   it("creates an independent RFC 10073 ML-DSA-44 + Ed25519 composite keypair", async () => {
     const k = await MajikKey.create(H.mnemonic, PASS, "composite-44", {
       keys: [KeyId.ML_DSA_44, KeyId.COMPOSITE_ML_DSA_44_ED25519],
