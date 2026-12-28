@@ -34,7 +34,7 @@ import {
   slh_dsa_shake_256f,
 } from "@noble/post-quantum/slh-dsa.js";
 import { falcon512, falcon1024 } from "@noble/post-quantum/falcon.js";
-import { deriveSeedHkdf } from "./hkdf-recipe.js";
+import { deriveSeedHkdf, deriveSeedHkdfWithInfo } from "./hkdf-recipe.js";
 import { HDKey } from "@scure/bip32";
 import { MajikKeyError } from "../error.js";
 import { KeyId } from "./key-id.js";
@@ -130,6 +130,51 @@ const mlDsa87Impl: KeyImpl = {
       derivedSeed.fill(0);
       input.fill(0);
       domain.fill(0);
+    }
+  },
+};
+
+/**
+ * RFC 10073 composite ML-DSA-65 + Ed25519 keypair.
+ *
+ * The stored private material is the two 32-byte component seeds. Separate
+ * HKDF info labels ensure the components are independent from one another
+ * and from the standalone ML-DSA-65 / Ed25519 account keys.
+ */
+const compositeMlDsa65Ed25519Impl: KeyImpl = {
+  id: KeyId.COMPOSITE_ML_DSA_65_ED25519,
+  derive(seed64) {
+    assertSeed(seed64);
+    const id = KeyId.COMPOSITE_ML_DSA_65_ED25519;
+    const mlDsaSeed = deriveSeedHkdfWithInfo(
+      seed64,
+      "majik/v1/" + id + "/component/ml-dsa-65",
+      32,
+    );
+    const ed25519Seed = deriveSeedHkdfWithInfo(
+      seed64,
+      "majik/v1/" + id + "/component/ed25519",
+      32,
+    );
+    let mlDsaSecret: Uint8Array | undefined;
+    let ed25519Secret: Uint8Array | undefined;
+    try {
+      const mlDsa = ml_dsa65.keygen(mlDsaSeed);
+      mlDsaSecret = mlDsa.secretKey;
+      const classical = ed25519.generateKeyPairFromSeed(ed25519Seed);
+      ed25519Secret = classical.secretKey;
+      const publicKey = new Uint8Array(1952 + 32);
+      publicKey.set(mlDsa.publicKey, 0);
+      publicKey.set(classical.publicKey, 1952);
+      const secretKey = new Uint8Array(64);
+      secretKey.set(mlDsaSeed, 0);
+      secretKey.set(ed25519Seed, 32);
+      return { publicKey, secretKey };
+    } finally {
+      mlDsaSeed.fill(0);
+      ed25519Seed.fill(0);
+      mlDsaSecret?.fill(0);
+      ed25519Secret?.fill(0);
     }
   },
 };
@@ -240,6 +285,7 @@ const KEY_IMPLS_MUTABLE: Partial<Record<KeyId, KeyImpl>> = {
   [KeyId.ED25519]: ed25519Impl,
   [KeyId.ML_KEM_768]: mlKem768Impl,
   [KeyId.ML_DSA_87]: mlDsa87Impl,
+  [KeyId.COMPOSITE_ML_DSA_65_ED25519]: compositeMlDsa65Ed25519Impl,
   [KeyId.BTC]: btcImpl,
   [KeyId.ETH]: ethImpl,
   ...Object.fromEntries(HKDF_IMPLS.map((i) => [i.id, i])),

@@ -1,8 +1,8 @@
 {
   "name": "@majikah/majik-key",
   "type": "module",
-  "description": "A post-quantum ready seed phrase account library for the Majikah ecosystem. Manages deterministic X25519 and ML-KEM-768 identities with Argon2id protection and seamless legacy account migration.",
-  "version": "1.4.0",
+  "description": "A post-quantum ready identity and key-custody library with dedicated composite ML-DSA hybrid keypairs.",
+  "version": "1.5.0",
   "license": "Apache-2.0",
   "author": "Zelijah",
   "main": "./dist/index.js",
@@ -61,7 +61,11 @@
     "authentication",
     "security",
     "ed25519",
-    "key-derivation"
+    "key-derivation",
+    "composite-signature",
+    "composite-ml-dsa",
+    "rfc-10073",
+    "hybrid-signatures"
   ],
   "homepage": "https://github.com/Majikah/majik-key#readme",
   "bugs": {

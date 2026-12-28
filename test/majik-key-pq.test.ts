@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { hash } from "@stablelib/sha256";
 import { ml_kem1024 } from "@noble/post-quantum/ml-kem.js";
 import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
+import * as ed25519 from "@stablelib/ed25519";
 import { MajikKey, KeyId, CORE_KEYS } from "../src/majik-key";
 import H from "../vectors/hkdf-v1.vectors.json";
 
@@ -80,5 +81,34 @@ describe("new algorithms on MajikKey", () => {
     const re2 = MajikKey.fromJSON(re.toJSON({ legacy: false }));
     await re2.unlock("Another-Passphrase-789!");
     assertPq(re2, added);
+  it("creates an independent RFC 10073 ML-DSA-65 + Ed25519 composite keypair", async () => {
+    const k = await MajikKey.create(H.mnemonic, PASS, "composite", {
+      keys: [KeyId.COMPOSITE_ML_DSA_65_ED25519],
+    });
+    const composite = k.getKeypair(KeyId.COMPOSITE_ML_DSA_65_ED25519);
+    expect(composite.public).toHaveLength(1984);
+    expect(composite.private).toHaveLength(64);
+
+    const mlSeed = composite.private.subarray(0, 32);
+    const edSeed = composite.private.subarray(32, 64);
+    const ml = ml_dsa65.keygen(mlSeed);
+    const ed = ed25519.generateKeyPairFromSeed(edSeed);
+    try {
+      expect(composite.public.subarray(0, 1952)).toEqual(ml.publicKey);
+      expect(composite.public.subarray(1952)).toEqual(ed.publicKey);
+      expect(composite.public.subarray(0, 1952)).not.toEqual(k.getPublicKey(KeyId.ML_DSA_65));
+      expect(composite.public.subarray(1952)).not.toEqual(k.getPublicKey(KeyId.ED25519));
+    } finally {
+      ml.secretKey.fill(0);
+      ed.secretKey.fill(0);
+      ed.publicKey.fill(0);
+    }
+
+    const exported = k.toJSON({ legacy: false });
+    const restored = MajikKey.fromJSON(exported);
+    await restored.unlock(PASS);
+    expect(restored.getPublicKey(KeyId.COMPOSITE_ML_DSA_65_ED25519)).toEqual(composite.public);
+    expect(restored.getPrivateKey(KeyId.COMPOSITE_ML_DSA_65_ED25519)).toEqual(composite.private);
+  });
   });
 });

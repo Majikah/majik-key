@@ -37,6 +37,8 @@ export const KeyId = Object.freeze({
   // ── pq: signatures (FIPS 204) ──
   ML_DSA_44: "pq:ml-dsa-44",
   ML_DSA_65: "pq:ml-dsa-65",
+  /** RFC 10073 ML-DSA-65 + Ed25519 algorithm-level composite key. */
+  COMPOSITE_ML_DSA_65_ED25519: "pq:composite-ml-dsa-65-ed25519",
   ML_DSA_87: "pq:ml-dsa-87",
 
   // ── pq: signatures (FIPS 205, stateless hash-based) ──

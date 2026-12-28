@@ -66,6 +66,20 @@ describe("registry implementations reproduce legacy-v1 vectors", () => {
       /64-byte/,
     );
   });
+  it("derives separately labeled composite component seeds deterministically", () => {
+    const input = seed();
+    const first = deriveKeys(input, [KeyId.COMPOSITE_ML_DSA_65_ED25519]).get(
+      KeyId.COMPOSITE_ML_DSA_65_ED25519,
+    )!;
+    const second = deriveKeys(input, [KeyId.COMPOSITE_ML_DSA_65_ED25519]).get(
+      KeyId.COMPOSITE_ML_DSA_65_ED25519,
+    )!;
+    expect(first.publicKey).toHaveLength(1984);
+    expect(first.secretKey).toHaveLength(64);
+    expect(first.publicKey).toEqual(second.publicKey);
+    expect(first.secretKey).toEqual(second.secretKey);
+    expect(first.secretKey.subarray(0, 32)).not.toEqual(first.secretKey.subarray(32));
+  });
   it("throws for ids with no implementation yet", () => {
     expect(() => deriveKeys(seed(), [KeyId.HQC_128])).toThrow(
       /No derivation implementation/,
