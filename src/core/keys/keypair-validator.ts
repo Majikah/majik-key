@@ -141,16 +141,19 @@ function compositeMlDsa44Ed25519PublicFromSeeds(privateKey: Uint8Array): Uint8Ar
     throw new Error("Composite ML-DSA-44 + Ed25519 private material must contain two 32-byte seeds");
   }
   const mlDsa = ml_dsa44.keygen(privateKey.subarray(0, 32));
-  const classical = ed25519.generateKeyPairFromSeed(privateKey.subarray(32, 64));
+  let classical: ReturnType<typeof ed25519.generateKeyPairFromSeed> | undefined;
   try {
+    classical = ed25519.generateKeyPairFromSeed(privateKey.subarray(32, 64));
     const publicKey = new Uint8Array(1312 + 32);
     publicKey.set(mlDsa.publicKey, 0);
     publicKey.set(classical.publicKey, 1312);
     return publicKey;
   } finally {
+    // The ML-DSA secret exists before Ed25519 key generation; keep the
+    // cleanup scope open so failures in either component still wipe it.
     mlDsa.secretKey.fill(0);
-    classical.secretKey.fill(0);
-    classical.publicKey.fill(0);
+    classical?.secretKey.fill(0);
+    classical?.publicKey.fill(0);
   }
 }
 function compositeMlDsa65Ed25519PublicFromSeeds(privateKey: Uint8Array): Uint8Array {
@@ -158,16 +161,17 @@ function compositeMlDsa65Ed25519PublicFromSeeds(privateKey: Uint8Array): Uint8Ar
     throw new Error("Composite ML-DSA-65 + Ed25519 private material must contain two 32-byte seeds");
   }
   const mlDsa = ml_dsa65.keygen(privateKey.subarray(0, 32));
-  const classical = ed25519.generateKeyPairFromSeed(privateKey.subarray(32, 64));
+  let classical: ReturnType<typeof ed25519.generateKeyPairFromSeed> | undefined;
   try {
+    classical = ed25519.generateKeyPairFromSeed(privateKey.subarray(32, 64));
     const publicKey = new Uint8Array(1952 + 32);
     publicKey.set(mlDsa.publicKey, 0);
     publicKey.set(classical.publicKey, 1952);
     return publicKey;
   } finally {
     mlDsa.secretKey.fill(0);
-    classical.secretKey.fill(0);
-    classical.publicKey.fill(0);
+    classical?.secretKey.fill(0);
+    classical?.publicKey.fill(0);
   }
 }
 
@@ -180,15 +184,16 @@ function compositeMlDsa65EcdsaP256PublicFromSeeds(privateKey: Uint8Array): Uint8
     throw new Error("Composite ECDSA P-256 private scalar is invalid");
   }
   const mlDsa = ml_dsa65.keygen(privateKey.subarray(0, 32));
-  const classicalPublicKey = p256.getPublicKey(scalar, false);
+  let classicalPublicKey: Uint8Array | undefined;
   try {
+    classicalPublicKey = p256.getPublicKey(scalar, false);
     const publicKey = new Uint8Array(1952 + 65);
     publicKey.set(mlDsa.publicKey, 0);
     publicKey.set(classicalPublicKey, 1952);
     return publicKey;
   } finally {
     mlDsa.secretKey.fill(0);
-    classicalPublicKey.fill(0);
+    classicalPublicKey?.fill(0);
   }
 }
 
