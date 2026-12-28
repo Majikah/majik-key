@@ -1,4 +1,5 @@
 import { x25519 } from "@noble/curves/ed25519.js";
+import { p256 } from "@noble/curves/nist.js";
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 import * as ed25519 from "@stablelib/ed25519";
 import {
@@ -135,6 +136,67 @@ const ED_ADAPTER: KeypairAdapter = {
   derivePublicKey: ed25519PublicFromSecret,
 };
 
+function compositeMlDsa44Ed25519PublicFromSeeds(privateKey: Uint8Array): Uint8Array {
+  if (privateKey.length !== 64) {
+    throw new Error("Composite ML-DSA-44 + Ed25519 private material must contain two 32-byte seeds");
+  }
+  const mlDsa = ml_dsa44.keygen(privateKey.subarray(0, 32));
+  let classical: ReturnType<typeof ed25519.generateKeyPairFromSeed> | undefined;
+  try {
+    classical = ed25519.generateKeyPairFromSeed(privateKey.subarray(32, 64));
+    const publicKey = new Uint8Array(1312 + 32);
+    publicKey.set(mlDsa.publicKey, 0);
+    publicKey.set(classical.publicKey, 1312);
+    return publicKey;
+  } finally {
+    // The ML-DSA secret exists before Ed25519 key generation; keep the
+    // cleanup scope open so failures in either component still wipe it.
+    mlDsa.secretKey.fill(0);
+    classical?.secretKey.fill(0);
+    classical?.publicKey.fill(0);
+  }
+}
+function compositeMlDsa65Ed25519PublicFromSeeds(privateKey: Uint8Array): Uint8Array {
+  if (privateKey.length !== 64) {
+    throw new Error("Composite ML-DSA-65 + Ed25519 private material must contain two 32-byte seeds");
+  }
+  const mlDsa = ml_dsa65.keygen(privateKey.subarray(0, 32));
+  let classical: ReturnType<typeof ed25519.generateKeyPairFromSeed> | undefined;
+  try {
+    classical = ed25519.generateKeyPairFromSeed(privateKey.subarray(32, 64));
+    const publicKey = new Uint8Array(1952 + 32);
+    publicKey.set(mlDsa.publicKey, 0);
+    publicKey.set(classical.publicKey, 1952);
+    return publicKey;
+  } finally {
+    mlDsa.secretKey.fill(0);
+    classical?.secretKey.fill(0);
+    classical?.publicKey.fill(0);
+  }
+}
+
+function compositeMlDsa65EcdsaP256PublicFromSeeds(privateKey: Uint8Array): Uint8Array {
+  if (privateKey.length !== 64) {
+    throw new Error("Composite ML-DSA-65 + ECDSA P-256 private material must contain two 32-byte values");
+  }
+  const scalar = privateKey.subarray(32, 64);
+  if (!p256.utils.isValidSecretKey(scalar)) {
+    throw new Error("Composite ECDSA P-256 private scalar is invalid");
+  }
+  const mlDsa = ml_dsa65.keygen(privateKey.subarray(0, 32));
+  let classicalPublicKey: Uint8Array | undefined;
+  try {
+    classicalPublicKey = p256.getPublicKey(scalar, false);
+    const publicKey = new Uint8Array(1952 + 65);
+    publicKey.set(mlDsa.publicKey, 0);
+    publicKey.set(classicalPublicKey, 1952);
+    return publicKey;
+  } finally {
+    mlDsa.secretKey.fill(0);
+    classicalPublicKey?.fill(0);
+  }
+}
+
 const ADAPTERS: Partial<Record<KeyIdType, KeypairAdapter>> = {
   [KeyId.X25519]: {
     publicKeyLength: 32,
@@ -142,6 +204,21 @@ const ADAPTERS: Partial<Record<KeyIdType, KeypairAdapter>> = {
     derivePublicKey: (privateKey) => x25519.getPublicKey(privateKey),
   },
   [KeyId.ED25519]: ED_ADAPTER,
+  [KeyId.COMPOSITE_ML_DSA_44_ED25519]: {
+    publicKeyLength: 1344,
+    privateKeyLength: 64,
+    derivePublicKey: compositeMlDsa44Ed25519PublicFromSeeds,
+  },
+  [KeyId.COMPOSITE_ML_DSA_65_ED25519]: {
+    publicKeyLength: 1984,
+    privateKeyLength: 64,
+    derivePublicKey: compositeMlDsa65Ed25519PublicFromSeeds,
+  },
+  [KeyId.COMPOSITE_ML_DSA_65_ECDSA_P256]: {
+    publicKeyLength: 2017,
+    privateKeyLength: 64,
+    derivePublicKey: compositeMlDsa65EcdsaP256PublicFromSeeds,
+  },
   [KeyId.SOL]: ED_ADAPTER,
   [KeyId.BTC]: {
     publicKeyLength: 33,

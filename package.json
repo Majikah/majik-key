@@ -1,8 +1,8 @@
 {
   "name": "@majikah/majik-key",
   "type": "module",
-  "description": "A post-quantum ready seed phrase account library for the Majikah ecosystem. Manages deterministic X25519 and ML-KEM-768 identities with Argon2id protection and seamless legacy account migration.",
-  "version": "1.4.0",
+  "description": "A post-quantum ready identity and key-custody library with dedicated composite ML-DSA hybrid keypairs.",
+  "version": "1.5.0",
   "license": "Apache-2.0",
   "author": "Zelijah",
   "main": "./dist/index.js",
@@ -61,7 +61,11 @@
     "authentication",
     "security",
     "ed25519",
-    "key-derivation"
+    "key-derivation",
+    "composite-signature",
+    "composite-ml-dsa",
+    "rfc-10073",
+    "hybrid-signatures"
   ],
   "homepage": "https://github.com/Majikah/majik-key#readme",
   "bugs": {
@@ -97,9 +101,9 @@
   },
   "dependencies": {
     "@majikah/majik-contact": "^1.0.0",
-    "@noble/curves": "^2.5.0",
-    "@noble/hashes": "^2.5.0",
-    "@noble/post-quantum": "^0.8.0",
+    "@noble/curves": "^2.5.2",
+    "@noble/hashes": "^2.5.1",
+    "@noble/post-quantum": "^0.8.1",
     "@scure/bip32": "^2.5.0",
     "@scure/bip39": "^2.5.0",
     "@stablelib/aes": "^2.0.1",
@@ -116,7 +120,7 @@
   "devDependencies": {
     "@majikah/majik-bytes": "^1.0.1",
     "@scure/btc-signer": "^2.5.0",
-    "@solana/kit": "^8.6.0",
+    "@solana/kit": "^8.7.0",
     "@types/ed2curve": "^0.2.4",
     "@types/node": "^26.6.12",
     "jszip": "^3.10.2",

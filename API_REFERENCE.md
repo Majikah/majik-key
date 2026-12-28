@@ -122,6 +122,45 @@ See [Installation Guide](./INSTALLATION_GUIDE.md) for usage and optional peer de
 
 Use `MajikKey.supportedKeys()` at runtime. The [README algorithm matrix](./README.md#algorithms-you-can-combine) is the human-readable registry table.
 
+## RFC 10073 composite signature keys
+
+The following `KeyId` members are registered as dedicated, stored composite
+identities:
+
+| KeyId | Algorithm | OID |
+|---|---|---|
+| `COMPOSITE_ML_DSA_44_ED25519` | ML-DSA-44 + Ed25519 | `1.3.6.1.5.5.7.6.39` |
+| `COMPOSITE_ML_DSA_65_ED25519` | ML-DSA-65 + Ed25519 | `1.3.6.1.5.5.7.6.48` |
+| `COMPOSITE_ML_DSA_65_ECDSA_P256` | ML-DSA-65 + ECDSA P-256 | `1.3.6.1.5.5.7.6.45` |
+
+Each identifier represents one composite keypair in the account registry.
+Component seeds/scalars are derived with profile- and component-specific
+HKDF-SHA-512 labels. They are distinct from standalone Ed25519/ML-DSA slots
+and from the same component in another composite profile. A composite
+identifier does not implicitly create any standalone component slot.
+
+The current 64-byte private representation is internal to the encrypted
+Majik Key account store:
+
+- Ed25519 composites: 32-byte ML-DSA seed followed by 32-byte Ed25519 seed.
+- ECDSA P-256 composite: 32-byte ML-DSA seed followed by a 32-byte P-256 scalar.
+
+This is not an external PKCS#8 `PrivateKeyInfo`/`OneAsymmetricKey`
+serialization. Do not wrap the 64 bytes directly as an RFC 10073 private-key
+export. A protocol adapter must construct the encoding required by its
+applicable standard.
+
+`getPrivateKey(id)` and `getKeypair(id).private` expose live secret buffers
+while the account is unlocked. `lock()` wipes store-owned secret buffers
+where the runtime permits and invalidates account-backed handles, but cannot
+erase application-created copies. `MajikKeypair.toJSON()`,
+`toJSONBase64()`, and `toCBOR()` contain unencrypted private material. Prefer
+short scoped operations with `MajikKey.withAutoLock()`; never return secret
+bytes or secret-retaining handles from its callback.
+
+See [Composite ML-DSA Key Material](./docs/composite-ml-dsa-65-ed25519.md)
+for public/private layouts, lifecycle examples, and security boundaries.
+
 ## `MajikKeypair`
 
 A live handle returned by `getKeypair()` or a validated standalone keypair.

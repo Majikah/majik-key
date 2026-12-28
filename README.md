@@ -19,7 +19,7 @@ A single account can contain **multiple algorithms at the same time**. Select an
 - Safe JSON and native `.mjkkey` account portability.
 - Recovery backup helpers and standalone keypair serialization.
 
-> Multiple algorithms in one account does not automatically create a hybrid signature or key exchange. A consuming protocol must separately define authenticated negotiation, downgrade resistance, transcript binding, and a reviewed combiner.
+> Selecting multiple standalone key identifiers stores independent keypairs; it does not combine their outputs. The dedicated RFC 10073 `COMPOSITE_*` identifiers create separate, single-slot composite keypairs with independently derived component material. A consuming protocol must still implement the relevant signature or key-exchange construction and its downgrade-resistant validation rules.
 
 ## Install
 
@@ -90,6 +90,9 @@ Pass any number of enableable identifiers in `options.keys`. The option is addit
 | PQ signature | `pq:ml-dsa-44` / `ML_DSA_44` | ML-DSA-44 | Signing | Stable, optional |
 | PQ signature | `pq:ml-dsa-65` / `ML_DSA_65` | ML-DSA-65 | Signing | Stable, optional |
 | PQ signature | `pq:ml-dsa-87` / `ML_DSA_87` | ML-DSA-87 | Signing | Core |
+| PQ composite signature | `pq:composite-ml-dsa-44-ed25519` / `COMPOSITE_ML_DSA_44_ED25519` | ML-DSA-44 + Ed25519 (RFC 10073, OID `.39`) | Composite signing | Stable, optional |
+| PQ composite signature | `pq:composite-ml-dsa-65-ed25519` / `COMPOSITE_ML_DSA_65_ED25519` | ML-DSA-65 + Ed25519 (RFC 10073, OID `.48`) | Composite signing | Stable, optional |
+| PQ composite signature | `pq:composite-ml-dsa-65-ecdsa-p256` / `COMPOSITE_ML_DSA_65_ECDSA_P256` | ML-DSA-65 + ECDSA P-256 (RFC 10073, OID `.45`) | Composite signing | Stable, optional |
 | PQ signature | `pq:slh-dsa-sha2-128s` / `SLH_DSA_SHA2_128S` | SLH-DSA-SHA2-128s | Hash-based signing | Stable, optional |
 | PQ signature | `pq:slh-dsa-sha2-128f` / `SLH_DSA_SHA2_128F` | SLH-DSA-SHA2-128f | Hash-based signing | Stable, optional |
 | PQ signature | `pq:slh-dsa-sha2-192s` / `SLH_DSA_SHA2_192S` | SLH-DSA-SHA2-192s | Hash-based signing | Stable, optional |
@@ -129,7 +132,7 @@ Falcon Round 3 is **not** FN-DSA or FIPS 206. The identifiers remain distinct. U
       ],
     });
 
-This creates multiple independent keypairs under one identity. It does not combine their outputs into one signature or shared secret. See [CRYPTO_AGILITY.md](./CRYPTO_AGILITY.md).
+Standalone identifiers create independent keypairs under one account. The three RFC 10073 composite identifiers each create one dedicated composite keypair whose components are independently derived and are not reused from standalone slots or another composite profile. Merely selecting the standalone component identifiers does not create a composite signature. See [the composite-key documentation](./docs/composite-ml-dsa-65-ed25519.md) and [CRYPTO_AGILITY.md](./CRYPTO_AGILITY.md).
 
 ## Locking and secret access
 
@@ -154,6 +157,7 @@ Do not return secret bytes or handles that retain access to secrets from the cal
 | [CONTRIBUTING.md](./CONTRIBUTING.md) | Local setup and contribution expectations |
 | [AGENTS.md](./AGENTS.md) | Instructions for automated coding agents |
 | [CRYPTO_AGILITY.md](./CRYPTO_AGILITY.md) | Identifier, derivation, and compatibility contracts |
+| [Composite ML-DSA keys](./docs/composite-ml-dsa-65-ed25519.md) | RFC 10073 profiles, component non-reuse, internal key layout, and secret handling |
 | [MJKKEY_SPEC.md](./MJKKEY_SPEC.md) | Native binary container specification |
 
 ## Compatibility notes
