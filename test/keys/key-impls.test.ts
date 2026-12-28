@@ -67,6 +67,20 @@ describe("registry implementations reproduce legacy-v1 vectors", () => {
       /64-byte/,
     );
   });
+  it("derives ML-DSA-44 + Ed25519 composite material deterministically", () => {
+    const input = seed();
+    const first = deriveKeys(input, [KeyId.COMPOSITE_ML_DSA_44_ED25519]).get(
+      KeyId.COMPOSITE_ML_DSA_44_ED25519,
+    )!;
+    const second = deriveKeys(input, [KeyId.COMPOSITE_ML_DSA_44_ED25519]).get(
+      KeyId.COMPOSITE_ML_DSA_44_ED25519,
+    )!;
+    expect(first.publicKey).toHaveLength(1344);
+    expect(first.secretKey).toHaveLength(64);
+    expect(first.publicKey).toEqual(second.publicKey);
+    expect(first.secretKey).toEqual(second.secretKey);
+    expect(first.secretKey.subarray(0, 32)).not.toEqual(first.secretKey.subarray(32));
+  });
   it("derives separately labeled composite component seeds deterministically", () => {
     const input = seed();
     const first = deriveKeys(input, [KeyId.COMPOSITE_ML_DSA_65_ED25519]).get(
