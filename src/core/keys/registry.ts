@@ -137,6 +137,18 @@ const KEY_ALGORITHMS_MUTABLE: Record<KeyId, KeyAlgorithmDefinition> = {
       hkdf(KeyId.ML_DSA_65),
       { implemented: true },
     ),
+    [KeyId.COMPOSITE_ML_DSA_44_ED25519]: def(
+      KeyId.COMPOSITE_ML_DSA_44_ED25519,
+      "signature",
+      "RFC 10073 / RFC 10082",
+      {
+        scheme: "hkdf-sha512-v1",
+        version: 1,
+        info: "majik/v1/pq:composite-ml-dsa-44-ed25519/component-separated-v1",
+        note: "ML-DSA-44 and Ed25519 seeds are independently HKDF-expanded with distinct component labels; neither component reuses a standalone key.",
+      },
+      { implemented: true },
+    ),
     [KeyId.COMPOSITE_ML_DSA_65_ED25519]: def(
       KeyId.COMPOSITE_ML_DSA_65_ED25519,
       "signature",
