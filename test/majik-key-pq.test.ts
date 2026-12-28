@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { hash } from "@stablelib/sha256";
 import { ml_kem1024 } from "@noble/post-quantum/ml-kem.js";
-import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
+import { ml_dsa44, ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
 import * as ed25519 from "@stablelib/ed25519";
 import { p256 } from "@noble/curves/nist.js";
 import { MajikKey, KeyId, CORE_KEYS } from "../src/majik-key";
@@ -131,5 +131,34 @@ describe("new algorithms on MajikKey", () => {
     await restored.unlock(PASS);
     expect(restored.getPublicKey(KeyId.COMPOSITE_ML_DSA_65_ED25519)).toEqual(composite.public);
     expect(restored.getPrivateKey(KeyId.COMPOSITE_ML_DSA_65_ED25519)).toEqual(composite.private);
+  });
+  it("creates an independent RFC 10073 ML-DSA-44 + Ed25519 composite keypair", async () => {
+    const k = await MajikKey.create(H.mnemonic, PASS, "composite-44", {
+      keys: [KeyId.ML_DSA_44, KeyId.COMPOSITE_ML_DSA_44_ED25519],
+    });
+    const composite = k.getKeypair(KeyId.COMPOSITE_ML_DSA_44_ED25519);
+    expect(composite.public).toHaveLength(1344);
+    expect(composite.private).toHaveLength(64);
+
+    const mlSeed = composite.private.subarray(0, 32);
+    const edSeed = composite.private.subarray(32, 64);
+    const ml = ml_dsa44.keygen(mlSeed);
+    const ed = ed25519.generateKeyPairFromSeed(edSeed);
+    try {
+      expect(composite.public.subarray(0, 1312)).toEqual(ml.publicKey);
+      expect(composite.public.subarray(1312)).toEqual(ed.publicKey);
+      expect(composite.public.subarray(0, 1312)).not.toEqual(k.getPublicKey(KeyId.ML_DSA_44));
+      expect(composite.public.subarray(1312)).not.toEqual(k.getPublicKey(KeyId.ED25519));
+    } finally {
+      ml.secretKey.fill(0);
+      ed.secretKey.fill(0);
+      ed.publicKey.fill(0);
+    }
+
+    const exported = k.toJSON({ legacy: false });
+    const restored = MajikKey.fromJSON(exported);
+    await restored.unlock(PASS);
+    expect(restored.getPublicKey(KeyId.COMPOSITE_ML_DSA_44_ED25519)).toEqual(composite.public);
+    expect(restored.getPrivateKey(KeyId.COMPOSITE_ML_DSA_44_ED25519)).toEqual(composite.private);
   });
 });
