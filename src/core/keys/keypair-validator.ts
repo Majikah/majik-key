@@ -136,6 +136,23 @@ const ED_ADAPTER: KeypairAdapter = {
   derivePublicKey: ed25519PublicFromSecret,
 };
 
+function compositeMlDsa44Ed25519PublicFromSeeds(privateKey: Uint8Array): Uint8Array {
+  if (privateKey.length !== 64) {
+    throw new Error("Composite ML-DSA-44 + Ed25519 private material must contain two 32-byte seeds");
+  }
+  const mlDsa = ml_dsa44.keygen(privateKey.subarray(0, 32));
+  const classical = ed25519.generateKeyPairFromSeed(privateKey.subarray(32, 64));
+  try {
+    const publicKey = new Uint8Array(1312 + 32);
+    publicKey.set(mlDsa.publicKey, 0);
+    publicKey.set(classical.publicKey, 1312);
+    return publicKey;
+  } finally {
+    mlDsa.secretKey.fill(0);
+    classical.secretKey.fill(0);
+    classical.publicKey.fill(0);
+  }
+}
 function compositeMlDsa65Ed25519PublicFromSeeds(privateKey: Uint8Array): Uint8Array {
   if (privateKey.length !== 64) {
     throw new Error("Composite ML-DSA-65 + Ed25519 private material must contain two 32-byte seeds");
@@ -182,6 +199,11 @@ const ADAPTERS: Partial<Record<KeyIdType, KeypairAdapter>> = {
     derivePublicKey: (privateKey) => x25519.getPublicKey(privateKey),
   },
   [KeyId.ED25519]: ED_ADAPTER,
+  [KeyId.COMPOSITE_ML_DSA_44_ED25519]: {
+    publicKeyLength: 1344,
+    privateKeyLength: 64,
+    derivePublicKey: compositeMlDsa44Ed25519PublicFromSeeds,
+  },
   [KeyId.COMPOSITE_ML_DSA_65_ED25519]: {
     publicKeyLength: 1984,
     privateKeyLength: 64,
