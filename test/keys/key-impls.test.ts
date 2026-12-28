@@ -2,6 +2,7 @@
 import { describe, it, expect } from "vitest";
 import { mnemonicToSeedSync } from "@scure/bip39";
 import { hash } from "@stablelib/sha256";
+import { p256 } from "@noble/curves/nist.js";
 import { KeyId } from "../../src/core/keys/key-id";
 import { deriveKeys, KEY_IMPLS } from "../../src/core/keys/key-impls";
 import V from "../../vectors/legacy-v1.vectors.json";
@@ -79,6 +80,22 @@ describe("registry implementations reproduce legacy-v1 vectors", () => {
     expect(first.publicKey).toEqual(second.publicKey);
     expect(first.secretKey).toEqual(second.secretKey);
     expect(first.secretKey.subarray(0, 32)).not.toEqual(first.secretKey.subarray(32));
+  });
+  it("derives the P-256 composite deterministically with a valid uncompressed public point", () => {
+    const input = seed();
+    const first = deriveKeys(input, [KeyId.COMPOSITE_ML_DSA_65_ECDSA_P256]).get(
+      KeyId.COMPOSITE_ML_DSA_65_ECDSA_P256,
+    )!;
+    const second = deriveKeys(input, [KeyId.COMPOSITE_ML_DSA_65_ECDSA_P256]).get(
+      KeyId.COMPOSITE_ML_DSA_65_ECDSA_P256,
+    )!;
+    expect(first.publicKey).toHaveLength(2017);
+    expect(first.secretKey).toHaveLength(64);
+    expect(first.publicKey).toEqual(second.publicKey);
+    expect(first.secretKey).toEqual(second.secretKey);
+    expect(first.publicKey.subarray(1952)).toEqual(
+      p256.getPublicKey(first.secretKey.subarray(32), false),
+    );
   });
   it("throws for ids with no implementation yet", () => {
     expect(() => deriveKeys(seed(), [KeyId.HQC_128])).toThrow(

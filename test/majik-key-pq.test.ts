@@ -3,6 +3,7 @@ import { hash } from "@stablelib/sha256";
 import { ml_kem1024 } from "@noble/post-quantum/ml-kem.js";
 import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
 import * as ed25519 from "@stablelib/ed25519";
+import { p256 } from "@noble/curves/nist.js";
 import { MajikKey, KeyId, CORE_KEYS } from "../src/majik-key";
 import H from "../vectors/hkdf-v1.vectors.json";
 
@@ -83,6 +84,25 @@ describe("new algorithms on MajikKey", () => {
     assertPq(re2, added);
   });
 
+  it("creates independent RFC 10073 ML-DSA-65 + ECDSA P-256 composite key material", async () => {
+    const k = await MajikKey.create(H.mnemonic, PASS, "composite-p256", {
+      keys: [KeyId.COMPOSITE_ML_DSA_65_ECDSA_P256],
+    });
+    const composite = k.getKeypair(KeyId.COMPOSITE_ML_DSA_65_ECDSA_P256);
+    expect(composite.public).toHaveLength(2017);
+    expect(composite.private).toHaveLength(64);
+    expect(composite.public[1952]).toBe(0x04);
+    expect(p256.utils.isValidSecretKey(composite.private.subarray(32, 64))).toBe(true);
+    expect(composite.public.subarray(1952)).toEqual(
+      p256.getPublicKey(composite.private.subarray(32, 64), false),
+    );
+    const exported = k.toJSON({ legacy: false });
+    const restored = MajikKey.fromJSON(exported);
+    await restored.unlock(PASS);
+    expect(restored.getPublicKey(KeyId.COMPOSITE_ML_DSA_65_ECDSA_P256)).toEqual(composite.public);
+    expect(restored.getPrivateKey(KeyId.COMPOSITE_ML_DSA_65_ECDSA_P256)).toEqual(composite.private);
+  });
+
   it("creates an independent RFC 10073 ML-DSA-65 + Ed25519 composite keypair", async () => {
     const k = await MajikKey.create(H.mnemonic, PASS, "composite", {
       keys: [KeyId.COMPOSITE_ML_DSA_65_ED25519],
@@ -111,6 +131,5 @@ describe("new algorithms on MajikKey", () => {
     await restored.unlock(PASS);
     expect(restored.getPublicKey(KeyId.COMPOSITE_ML_DSA_65_ED25519)).toEqual(composite.public);
     expect(restored.getPrivateKey(KeyId.COMPOSITE_ML_DSA_65_ED25519)).toEqual(composite.private);
-  });
   });
 });

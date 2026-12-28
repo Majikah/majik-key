@@ -149,6 +149,18 @@ const KEY_ALGORITHMS_MUTABLE: Record<KeyId, KeyAlgorithmDefinition> = {
       },
       { implemented: true },
     ),
+    [KeyId.COMPOSITE_ML_DSA_65_ECDSA_P256]: def(
+      KeyId.COMPOSITE_ML_DSA_65_ECDSA_P256,
+      "signature",
+      "RFC 10073 / RFC 10082; ETSI TS 119 312 V2.2.1",
+      {
+        scheme: "hkdf-sha512-v1",
+        version: 1,
+        info: "majik/v1/pq:composite-ml-dsa-65-ecdsa-p256/component-separated-v1",
+        note: "ML-DSA-65 seed and P-256 scalar are independently derived with separate HKDF labels. Public key layout is ML-DSA-65 || uncompressed secp256r1.",
+      },
+      { implemented: true },
+    ),
     [KeyId.ML_DSA_87]: def(
       KeyId.ML_DSA_87,
       "signature",

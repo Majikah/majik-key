@@ -11,6 +11,7 @@
  * Derived views (web3:sol) are NOT stored keys and are not listed here.
  */
 import * as ed25519 from "@stablelib/ed25519";
+import { p256 } from "@noble/curves/nist.js";
 import ed2curve from "ed2curve";
 import { hash } from "@stablelib/sha256";
 import {
@@ -179,6 +180,61 @@ const compositeMlDsa65Ed25519Impl: KeyImpl = {
   },
 };
 
+/**
+ * RFC 10073 ML-DSA-65 + ECDSA secp256r1 composite keypair.
+ *
+ * The account store keeps the interoperable ML-DSA seed followed by the raw
+ * 32-byte P-256 scalar. The private material is internal to Majik Key; an
+ * external RFC 10073 private-key serialization must encode the traditional
+ * component in the representation required by its target protocol.
+ */
+const compositeMlDsa65EcdsaP256Impl: KeyImpl = {
+  id: KeyId.COMPOSITE_ML_DSA_65_ECDSA_P256,
+  derive(seed64) {
+    assertSeed(seed64);
+    const id = KeyId.COMPOSITE_ML_DSA_65_ECDSA_P256;
+    const mlDsaSeed = deriveSeedHkdfWithInfo(
+      seed64,
+      "majik/v1/" + id + "/component/ml-dsa-65",
+      32,
+    );
+    let p256Secret: Uint8Array | undefined;
+    let mlDsaSecret: Uint8Array | undefined;
+    try {
+      for (let attempt = 0; attempt < 256; attempt += 1) {
+        const candidate = deriveSeedHkdfWithInfo(
+          seed64,
+          "majik/v1/" + id + "/component/ecdsa-p256/" + attempt,
+          32,
+        );
+        if (p256.utils.isValidSecretKey(candidate)) {
+          p256Secret = candidate;
+          break;
+        }
+        candidate.fill(0);
+      }
+      if (!p256Secret) {
+        throw new MajikKeyError("Unable to derive a valid P-256 scalar from the composite account seed");
+      }
+      const mlDsa = ml_dsa65.keygen(mlDsaSeed);
+      mlDsaSecret = mlDsa.secretKey;
+      const classicalPublicKey = p256.getPublicKey(p256Secret, false);
+      const publicKey = new Uint8Array(1952 + 65);
+      publicKey.set(mlDsa.publicKey, 0);
+      publicKey.set(classicalPublicKey, 1952);
+      const secretKey = new Uint8Array(64);
+      secretKey.set(mlDsaSeed, 0);
+      secretKey.set(p256Secret, 32);
+      classicalPublicKey.fill(0);
+      return { publicKey, secretKey };
+    } finally {
+      mlDsaSeed.fill(0);
+      p256Secret?.fill(0);
+      mlDsaSecret?.fill(0);
+    }
+  },
+};
+
 const btcImpl: KeyImpl = {
   id: KeyId.BTC,
   derive(seed64) {
@@ -286,6 +342,7 @@ const KEY_IMPLS_MUTABLE: Partial<Record<KeyId, KeyImpl>> = {
   [KeyId.ML_KEM_768]: mlKem768Impl,
   [KeyId.ML_DSA_87]: mlDsa87Impl,
   [KeyId.COMPOSITE_ML_DSA_65_ED25519]: compositeMlDsa65Ed25519Impl,
+  [KeyId.COMPOSITE_ML_DSA_65_ECDSA_P256]: compositeMlDsa65EcdsaP256Impl,
   [KeyId.BTC]: btcImpl,
   [KeyId.ETH]: ethImpl,
   ...Object.fromEntries(HKDF_IMPLS.map((i) => [i.id, i])),

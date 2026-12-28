@@ -48,3 +48,28 @@ The signing provider must implement RFC 10073's composite message construction
 and require both component verifications to succeed. The key record alone does
 not imply that a CMS/PAdES implementation or a third-party validator supports
 the composite algorithm.
+
+## PAdES-recommended ECDSA P-256 composite
+
+Majik Key also supports the RFC 10073
+`id-MLDSA65-ECDSA-P256-SHA512` identifier
+(`1.3.6.1.5.5.7.6.45`) under
+`KeyId.COMPOSITE_ML_DSA_65_ECDSA_P256`.
+
+The composite public key is ML-DSA-65 (1,952 bytes) followed by the
+uncompressed secp256r1 point (65 bytes), for 2,017 bytes total. Account-store
+private material is the ML-DSA-65 seed (32 bytes) followed by the raw P-256
+scalar (32 bytes). The raw scalar is an internal representation; export into
+an RFC 10073-compatible external private-key structure must apply the target
+protocol's prescribed EC private-key encoding.
+
+Distinct HKDF-SHA-512 labels derive the ML-DSA seed and P-256 scalar, with
+rejection sampling for invalid P-256 scalar candidates. The composite keypair
+validator re-derives the complete public value and rejects invalid scalars or
+mismatched key material. No standalone P-256 key is exposed from these
+composite-specific bytes.
+
+ETSI TS 119 312 V2.2.1 Table 3.3 recommends ECDSA P-256/P-384 with ML-DSA-65
+for CAdES/XAdES/PAdES. The Ed25519 + ML-DSA-65 construction remains available
+as the separate general-purpose composite profile; it must not be confused
+with the PAdES-recommended ECDSA P-256 combination.

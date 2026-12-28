@@ -1,4 +1,5 @@
 import { x25519 } from "@noble/curves/ed25519.js";
+import { p256 } from "@noble/curves/nist.js";
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 import * as ed25519 from "@stablelib/ed25519";
 import {
@@ -153,6 +154,27 @@ function compositeMlDsa65Ed25519PublicFromSeeds(privateKey: Uint8Array): Uint8Ar
   }
 }
 
+function compositeMlDsa65EcdsaP256PublicFromSeeds(privateKey: Uint8Array): Uint8Array {
+  if (privateKey.length !== 64) {
+    throw new Error("Composite ML-DSA-65 + ECDSA P-256 private material must contain two 32-byte values");
+  }
+  const scalar = privateKey.subarray(32, 64);
+  if (!p256.utils.isValidSecretKey(scalar)) {
+    throw new Error("Composite ECDSA P-256 private scalar is invalid");
+  }
+  const mlDsa = ml_dsa65.keygen(privateKey.subarray(0, 32));
+  const classicalPublicKey = p256.getPublicKey(scalar, false);
+  try {
+    const publicKey = new Uint8Array(1952 + 65);
+    publicKey.set(mlDsa.publicKey, 0);
+    publicKey.set(classicalPublicKey, 1952);
+    return publicKey;
+  } finally {
+    mlDsa.secretKey.fill(0);
+    classicalPublicKey.fill(0);
+  }
+}
+
 const ADAPTERS: Partial<Record<KeyIdType, KeypairAdapter>> = {
   [KeyId.X25519]: {
     publicKeyLength: 32,
@@ -164,6 +186,11 @@ const ADAPTERS: Partial<Record<KeyIdType, KeypairAdapter>> = {
     publicKeyLength: 1984,
     privateKeyLength: 64,
     derivePublicKey: compositeMlDsa65Ed25519PublicFromSeeds,
+  },
+  [KeyId.COMPOSITE_ML_DSA_65_ECDSA_P256]: {
+    publicKeyLength: 2017,
+    privateKeyLength: 64,
+    derivePublicKey: compositeMlDsa65EcdsaP256PublicFromSeeds,
   },
   [KeyId.SOL]: ED_ADAPTER,
   [KeyId.BTC]: {
