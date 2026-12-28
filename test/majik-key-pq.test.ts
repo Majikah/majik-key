@@ -81,6 +81,8 @@ describe("new algorithms on MajikKey", () => {
     const re2 = MajikKey.fromJSON(re.toJSON({ legacy: false }));
     await re2.unlock("Another-Passphrase-789!");
     assertPq(re2, added);
+  });
+
   it("creates an independent RFC 10073 ML-DSA-65 + Ed25519 composite keypair", async () => {
     const k = await MajikKey.create(H.mnemonic, PASS, "composite", {
       keys: [KeyId.COMPOSITE_ML_DSA_65_ED25519],
