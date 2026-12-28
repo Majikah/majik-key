@@ -196,6 +196,9 @@ describe("new algorithms on MajikKey", () => {
     expect(restored.getPrivateKey(KeyId.COMPOSITE_ML_DSA_44_ED25519)).toEqual(
       composite.private,
     );
+    restored.lock();
+    k.lock();
+  });
 
   it("keeps all RFC 10073 composite profiles distinct across components and standalone key slots", async () => {
     const ids = [
@@ -300,6 +303,5 @@ describe("new algorithms on MajikKey", () => {
       restored?.lock();
       for (const value of expectedPrivate.values()) value.fill(0);
     }
-  });
   });
 });
