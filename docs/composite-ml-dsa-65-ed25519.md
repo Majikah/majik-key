@@ -1,4 +1,4 @@
-# Composite ML-DSA-65 + Ed25519 key material
+# Composite ML-DSA key material
 
 Majik Key exposes the RFC 10073 `id-MLDSA65-Ed25519-SHA512` composite as
 `KeyId.COMPOSITE_ML_DSA_65_ED25519` (`pq:composite-ml-dsa-65-ed25519`).
