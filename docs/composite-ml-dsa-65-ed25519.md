@@ -73,3 +73,25 @@ ETSI TS 119 312 V2.2.1 Table 3.3 recommends ECDSA P-256/P-384 with ML-DSA-65
 for CAdES/XAdES/PAdES. The Ed25519 + ML-DSA-65 construction remains available
 as the separate general-purpose composite profile; it must not be confused
 with the PAdES-recommended ECDSA P-256 combination.
+
+## ML-DSA-44 + Ed25519 general-purpose composite
+
+Majik Key also supports RFC 10073 `id-MLDSA44-Ed25519-SHA512` (OID
+`1.3.6.1.5.5.7.6.39`) as
+`KeyId.COMPOSITE_ML_DSA_44_ED25519`.
+
+The composite public key is ML-DSA-44 (1,312 bytes) followed by Ed25519
+(32 bytes), for 1,344 bytes total. Its private material is the two
+32-byte component seeds (64 bytes total). The composite signature is
+2,484 bytes. RFC 10073 defines the label
+`COMPSIG-MLDSA44-Ed25519-SHA512` and SHA-512 pre-hashing.
+
+The two seeds are derived from the account seed with independent
+HKDF-SHA-512 labels:
+- `majik/v1/pq:composite-ml-dsa-44-ed25519/component/ml-dsa-44`
+- `majik/v1/pq:composite-ml-dsa-44-ed25519/component/ed25519`
+
+Neither component is reused from the standalone ML-DSA-44 or Ed25519 slots.
+RFC 10073 recommends this pairing for performance- and bandwidth-sensitive
+applications. It remains a general-purpose composite and is not enabled as
+a PAdES signing profile under the pinned ETSI algorithm policy.
