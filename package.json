@@ -2,7 +2,7 @@
   "name": "@majikah/majik-key",
   "type": "module",
   "description": "Deterministic post-quantum and classical identity keys, secure key custody, and ordered keypair bundles.",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "license": "Apache-2.0",
   "author": "Zelijah",
   "main": "./dist/index.js",
