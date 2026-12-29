@@ -43,8 +43,8 @@ describe("C2SP deterministic ECDSA interoperability vectors", () => {
       Buffer.from(expectedPrivate.y!, "base64url"),
     ]);
 
-    expect(pair.secretKey).toEqual(expectedSecret);
-    expect(pair.publicKey).toEqual(expectedPublic);
+    expect(Buffer.from(pair.secretKey)).toEqual(expectedSecret);
+    expect(Buffer.from(pair.publicKey)).toEqual(expectedPublic);
     pair.secretKey.fill(0);
     seed.fill(0);
     expectedSecret.fill(0);
