@@ -1,7 +1,7 @@
 {
   "name": "@majikah/majik-key",
   "type": "module",
-  "description": "A post-quantum ready identity and key-custody library with dedicated composite ML-DSA hybrid keypairs.",
+  "description": "Deterministic post-quantum and classical identity keys, secure key custody, and ordered keypair bundles.",
   "version": "1.5.0",
   "license": "Apache-2.0",
   "author": "Zelijah",
@@ -65,7 +65,17 @@
     "composite-signature",
     "composite-ml-dsa",
     "rfc-10073",
-    "hybrid-signatures"
+    "hybrid-signatures",
+    "classical",
+    "ed448",
+    "x448",
+    "ecdsa",
+    "rsa",
+    "x509",
+    "pkix",
+    "key-composition",
+    "keypair-bundle",
+    "brainpool"
   ],
   "homepage": "https://github.com/Majikah/majik-key#readme",
   "bugs": {

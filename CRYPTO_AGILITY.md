@@ -83,3 +83,50 @@ known-answer vectors for:
 A change to a cross-language recipe or format is not ready until both
 implementations can reproduce the same vectors. Unknown explicit versions must
 be rejected, not interpreted as a legacy version.
+
+
+## Classical algorithm additions
+
+The classic namespace includes Ed448, X448, NIST ECDSA P-256/P-384/P-521,
+RSA-2048/3072/4096, secp256k1, and Brainpool P-256/P-384/P-512. New algorithm
+identifiers use dedicated versioned HKDF contexts and do not alter frozen
+legacy-v1 recipes or existing key identifiers.
+
+NIST ECDSA key derivation follows the deterministic HMAC_DRBG-SHA-256
+procedure described by C2SP deterministic-keygen and aligned with FIPS 186-5
+key-generation requirements. Ed448, X448, secp256k1, and Brainpool use the
+pinned Noble seeded-keygen APIs. RSA uses deterministic HMAC_DRBG-SHA-256
+candidate generation and two-prime PKCS#1 DER key material with public
+exponent 65537.
+
+The C2SP deterministic-keygen document is an implementation specification,
+not an independent validation of this package. RSA and less universally
+deployed curve profiles are marked experimental. The JavaScript BigInt RSA
+prime-generation path is variable-time and is not a constant-time primitive,
+FIPS 140 validated implementation, or substitute for hardware-backed key
+custody. Do not make certification claims based on algorithm availability.
+
+Use `MajikKey.supportedKeys()` as the runtime authority for implemented,
+enableable algorithms. Algorithm purpose, status, and standard references are
+available through `KEY_ALGORITHMS`.
+
+## Generic keypair composition is a container, not a combiner
+
+`composeKeypair(ids)` creates a versioned MJKC v1 container containing ordered,
+independent component keypairs. Its `cmp:` identifier is descriptive rather
+than a permanent KeyId. The public/private bundles use bounded, length-delimited
+encoding and are not concatenated raw public/private key bytes.
+
+The operation requires all components to be present as stored keypairs and the
+account to be unlocked. It de-duplicates by first occurrence, preserves input
+order, and limits bundles to 16 distinct components. Mixed non-wallet purposes
+are permitted; `purposes` reports the unique purposes in first-occurrence order
+and `purpose` is either the single purpose or `"mixed"`. Wallet-only views are
+rejected. Returned private bundle bytes are plaintext and must be wiped by the
+caller. Call `destroy()` or `dispose()` to wipe private copies
+retained by the bundle object.
+
+This container does not define a hybrid combiner, transcript binding, signing
+semantics, or key-agreement semantics. Protocols must define and authenticate
+their own combination rules. Native RFC 10073 KeyIds remain dedicated
+algorithm-level keypairs and are never replaced by a generic MJKC container.

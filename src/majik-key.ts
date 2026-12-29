@@ -106,12 +106,16 @@ import { deriveKeys } from "./core/keys/key-impls.js";
 import { KeyStore, KeySlot } from "./core/keys/key-store.js";
 import { validateKeypairInput } from "./core/keys/keypair-validator.js";
 import { KeyInfo, MajikKeypair } from "./core/keys/keypair-handle.js";
+import { MajikCompositeKeypair } from "./core/keys/composite-keypair.js";
+import type { KeyPurpose } from "./core/keys/types.js";
 import type { MajikKeypairInput } from "./core/keys/keypair-handle.js";
 import { MajikKeyMJKKEY } from "./majik-key-mjkkey.js";
 import type { MJKKEYFileLike } from "./core/mjkkey/types.js";
 
 export { KeyId, KeyFamily, CORE_KEYS } from "./core/keys/key-id.js";
 export { MajikKeypair } from "./core/keys/keypair-handle.js";
+export { MajikCompositeKeypair } from "./core/keys/composite-keypair.js";
+export type { CompositeKeyComponent, CompositeKeyComponentInput, CompositeKeypair } from "./core/keys/composite-keypair.js";
 export type { KeyInfo } from "./core/keys/keypair-handle.js";
 export type { MajikKeypairInput } from "./core/keys/keypair-handle.js";
 
@@ -429,6 +433,109 @@ export class MajikKey {
       () => this.getPrivateKey(id),
       () => this.isUnlocked,
     );
+  }
+
+  /**
+   * Build a versioned, ordered container from independently stored keypairs.
+   *
+   * This is a keypair bundle, not a standardized composite signature or key
+   * agreement algorithm. Use a dedicated KeyId.COMPOSITE_* profile when the
+   * desired construction is defined by an industry standard such as RFC 10073.
+   *
+   * Every component must be present as a stored key, and the account must be
+   * unlocked. Duplicate identifiers are removed while preserving first input
+   * occurrence. Any non-wallet purpose can be included; mixed-purpose bundles
+   * expose their unique purposes and set purpose to "mixed".
+   *
+   * The returned bundle owns detached copies of its private material. Call
+   * destroy() or dispose() when it is no longer needed.
+   *
+   * @param ids Ordered component identifiers to include.
+   * @returns A disposable MJKC version 1 keypair bundle.
+   */
+  composeKeypair(ids: readonly KeyId[]): MajikCompositeKeypair {
+    if (!Array.isArray(ids) || ids.length < 2 || ids.length > 64) {
+      throw new MajikKeyError("composeKeypair() requires between 2 and 64 input key identifiers");
+    }
+
+    const orderedIds: KeyId[] = [];
+    const seen = new Set<string>();
+    for (const candidate of ids) {
+      if (typeof candidate !== "string" || candidate.length === 0) {
+        throw new MajikKeyError("composeKeypair() received an invalid key identifier");
+      }
+      const id = candidate as KeyId;
+      if (!seen.has(id)) {
+        seen.add(id);
+        orderedIds.push(id);
+      }
+    }
+    if (orderedIds.length < 2) {
+      throw new MajikKeyError("composeKeypair() requires at least 2 distinct key identifiers");
+    }
+    if (orderedIds.length > 16) {
+      throw new MajikKeyError("composeKeypair() supports at most 16 distinct components");
+    }
+
+    const purposes: Exclude<KeyPurpose, "wallet">[] = [];
+    for (const id of orderedIds) {
+      // Check actual account availability before inspecting or reading secrets.
+      if (!this.hasKey(id)) {
+        throw new MajikKeyError(
+          "Key " + id + " is not available on this account. Add or derive it before composing keypairs.",
+        );
+      }
+      if (id.includes(":composite-")) {
+        throw new MajikKeyError(
+          "Native composite key " + id + " cannot be nested in a generic bundle. Retrieve it directly with getKeypair().",
+        );
+      }
+
+      const definition = getAlgorithm(id);
+      if (
+        !definition ||
+        definition.kind !== "stored" ||
+        !definition.implemented ||
+        (definition.status !== "stable" && definition.status !== "experimental")
+      ) {
+        throw new MajikKeyError(
+          "Key " + id + " is not an enabled, stored algorithm and cannot be included in a keypair bundle.",
+        );
+      }
+      if (definition.purpose === "wallet") {
+        throw new MajikKeyError("Wallet key views cannot be included in a cryptographic keypair bundle");
+      }
+      if (!purposes.includes(definition.purpose)) {
+        purposes.push(definition.purpose);
+      }
+    }
+
+    if (!this.isUnlocked) {
+      throw new MajikKeyError("MajikKey is locked. Call unlock() before composing keypairs.");
+    }
+    if (purposes.length === 0) {
+      throw new MajikKeyError("Unable to determine component purposes");
+    }
+
+    const components: Array<{
+      id: KeyId;
+      publicKey: Uint8Array;
+      privateKey: Uint8Array;
+    }> = [];
+
+    try {
+      for (const id of orderedIds) {
+        const publicKey = this.getPublicKey(id);
+        const privateKey = new Uint8Array(this.getPrivateKey(id));
+        components.push({ id, publicKey, privateKey });
+      }
+      return new MajikCompositeKeypair(components, purposes);
+    } finally {
+      for (const component of components) {
+        component.publicKey.fill(0);
+        component.privateKey.fill(0);
+      }
+    }
   }
 
   private _requireSecret(id: KeyId, missingMessage?: string): Uint8Array {

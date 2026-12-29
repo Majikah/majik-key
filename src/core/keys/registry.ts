@@ -74,6 +74,108 @@ const KEY_ALGORITHMS_MUTABLE: Record<KeyId, KeyAlgorithmDefinition> = {
       { implemented: true },
     ),
 
+    // ── classical signing and key-agreement algorithms ──
+    [KeyId.ED448]: def(
+      KeyId.ED448,
+      "signature",
+      "RFC 8032 / RFC 8410",
+      hkdf(KeyId.ED448),
+      { implemented: true },
+    ),
+    [KeyId.X448]: def(
+      KeyId.X448,
+      "key-agreement",
+      "RFC 7748 / RFC 8410",
+      hkdf(KeyId.X448),
+      { implemented: true },
+    ),
+    [KeyId.ECDSA_P256]: def(
+      KeyId.ECDSA_P256,
+      "signature",
+      "FIPS 186-5 / SEC 1 / RFC 5480 (secp256r1)",
+      hkdf(KeyId.ECDSA_P256),
+      { implemented: true },
+    ),
+    [KeyId.ECDSA_P384]: def(
+      KeyId.ECDSA_P384,
+      "signature",
+      "FIPS 186-5 / SEC 1 / RFC 5480 (secp384r1)",
+      hkdf(KeyId.ECDSA_P384),
+      { implemented: true },
+    ),
+    [KeyId.ECDSA_P521]: def(
+      KeyId.ECDSA_P521,
+      "signature",
+      "FIPS 186-5 / SEC 1 / RFC 5480 (secp521r1)",
+      hkdf(KeyId.ECDSA_P521),
+      { implemented: true },
+    ),
+    [KeyId.ECDSA_SECP256K1]: def(
+      KeyId.ECDSA_SECP256K1,
+      "signature",
+      "SEC 2 secp256k1",
+      hkdf(KeyId.ECDSA_SECP256K1),
+      {
+        status: "experimental",
+        implemented: true,
+        note: "Widely deployed in blockchain ecosystems; not a generally supported TLS/PKIX certificate curve.",
+      },
+    ),
+    [KeyId.ECDSA_BRAINPOOL_P256R1]: def(
+      KeyId.ECDSA_BRAINPOOL_P256R1,
+      "signature",
+      "RFC 5639 brainpoolP256r1",
+      hkdf(KeyId.ECDSA_BRAINPOOL_P256R1),
+      { status: "experimental", implemented: true },
+    ),
+    [KeyId.ECDSA_BRAINPOOL_P384R1]: def(
+      KeyId.ECDSA_BRAINPOOL_P384R1,
+      "signature",
+      "RFC 5639 brainpoolP384r1",
+      hkdf(KeyId.ECDSA_BRAINPOOL_P384R1),
+      { status: "experimental", implemented: true },
+    ),
+    [KeyId.ECDSA_BRAINPOOL_P512R1]: def(
+      KeyId.ECDSA_BRAINPOOL_P512R1,
+      "signature",
+      "RFC 5639 brainpoolP512r1",
+      hkdf(KeyId.ECDSA_BRAINPOOL_P512R1),
+      { status: "experimental", implemented: true },
+    ),
+    [KeyId.RSA_2048]: def(
+      KeyId.RSA_2048,
+      "signature",
+      "FIPS 186-5 / RFC 8017 / C2SP deterministic-keygen",
+      hkdf(KeyId.RSA_2048),
+      {
+        status: "experimental",
+        implemented: true,
+        note: "Deterministic two-prime RSA-2048 with e=65537; JavaScript BigInt generation is not constant-time and is not FIPS 140 validated.",
+      },
+    ),
+    [KeyId.RSA_3072]: def(
+      KeyId.RSA_3072,
+      "signature",
+      "FIPS 186-5 / RFC 8017 / C2SP deterministic-keygen",
+      hkdf(KeyId.RSA_3072),
+      {
+        status: "experimental",
+        implemented: true,
+        note: "Deterministic two-prime RSA-3072 with e=65537; JavaScript BigInt generation is not constant-time and is not FIPS 140 validated.",
+      },
+    ),
+    [KeyId.RSA_4096]: def(
+      KeyId.RSA_4096,
+      "signature",
+      "FIPS 186-5 / RFC 8017 / C2SP deterministic-keygen",
+      hkdf(KeyId.RSA_4096),
+      {
+        status: "experimental",
+        implemented: true,
+        note: "Deterministic two-prime RSA-4096 with e=65537; JavaScript BigInt generation is not constant-time and is not FIPS 140 validated.",
+      },
+    ),
+
     // ── pq KEM ──
     [KeyId.ML_KEM_512]: def(
       KeyId.ML_KEM_512,
