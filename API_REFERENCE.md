@@ -63,7 +63,7 @@ A `MajikKey` is an account with public-key registry entries and passphrase-encry
 | `getPublicKey(id)` | Return a detached public-key byte array. |
 | `getPrivateKey(id?)` | Return private-key bytes while unlocked; no-argument overload is legacy X25519 access. |
 | `getKeypair(id)` | Return a live account-backed `MajikKeypair` handle. Private access stops after account lock. |
-| `composeKeypair(ids)` | Package 2–16 unique, existing, same-purpose keypairs in input order as a disposable MJKC bundle. Requires an unlocked account; not a standardized cryptographic composite. |
+| `composeKeypair(ids)` | Package 2–16 unique, existing keypairs with non-wallet purposes in input order as a disposable MJKC bundle. Mixed purposes are allowed and reported through `purposes` / `purpose: "mixed"`. Requires an unlocked account; not a standardized cryptographic composite. |
 | `addKeys(ids, mnemonic, passphrase)` | Add optional/missing keys. Requires original mnemonic, current passphrase, and Argon2id. Existing keys are skipped. |
 | `addKeypair(input, mnemonic, passphrase)` | Add a standalone pair only after verifying its mnemonic provenance and vault authorization. |
 

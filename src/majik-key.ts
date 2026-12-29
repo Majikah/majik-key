@@ -444,7 +444,8 @@ export class MajikKey {
    *
    * Every component must be present as a stored key, and the account must be
    * unlocked. Duplicate identifiers are removed while preserving first input
-   * occurrence. All components must share the same non-wallet purpose.
+   * occurrence. Any non-wallet purpose can be included; mixed-purpose bundles
+   * expose their unique purposes and set purpose to "mixed".
    *
    * The returned bundle owns detached copies of its private material. Call
    * destroy() or dispose() when it is no longer needed.
@@ -459,10 +460,11 @@ export class MajikKey {
 
     const orderedIds: KeyId[] = [];
     const seen = new Set<string>();
-    for (const id of ids) {
-      if (typeof id !== "string" || id.length === 0) {
+    for (const candidate of ids) {
+      if (typeof candidate !== "string" || candidate.length === 0) {
         throw new MajikKeyError("composeKeypair() received an invalid key identifier");
       }
+      const id = candidate as KeyId;
       if (!seen.has(id)) {
         seen.add(id);
         orderedIds.push(id);
@@ -475,7 +477,7 @@ export class MajikKey {
       throw new MajikKeyError("composeKeypair() supports at most 16 distinct components");
     }
 
-    let purpose: Exclude<KeyPurpose, "wallet"> | undefined;
+    const purposes: Exclude<KeyPurpose, "wallet">[] = [];
     for (const id of orderedIds) {
       // Check actual account availability before inspecting or reading secrets.
       if (!this.hasKey(id)) {
@@ -503,19 +505,16 @@ export class MajikKey {
       if (definition.purpose === "wallet") {
         throw new MajikKeyError("Wallet key views cannot be included in a cryptographic keypair bundle");
       }
-      if (purpose !== undefined && definition.purpose !== purpose) {
-        throw new MajikKeyError(
-          "All components in a keypair bundle must have the same purpose (signature, key agreement, or KEM)",
-        );
+      if (!purposes.includes(definition.purpose)) {
+        purposes.push(definition.purpose);
       }
-      purpose = definition.purpose;
     }
 
     if (!this.isUnlocked) {
       throw new MajikKeyError("MajikKey is locked. Call unlock() before composing keypairs.");
     }
-    if (!purpose) {
-      throw new MajikKeyError("Unable to determine a shared component purpose");
+    if (purposes.length === 0) {
+      throw new MajikKeyError("Unable to determine component purposes");
     }
 
     const components: Array<{
@@ -530,7 +529,7 @@ export class MajikKey {
         const privateKey = new Uint8Array(this.getPrivateKey(id));
         components.push({ id, publicKey, privateKey });
       }
-      return new MajikCompositeKeypair(components, purpose);
+      return new MajikCompositeKeypair(components, purposes);
     } finally {
       for (const component of components) {
         component.publicKey.fill(0);

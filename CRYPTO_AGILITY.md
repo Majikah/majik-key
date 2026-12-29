@@ -119,9 +119,11 @@ encoding and are not concatenated raw public/private key bytes.
 
 The operation requires all components to be present as stored keypairs and the
 account to be unlocked. It de-duplicates by first occurrence, preserves input
-order, limits bundles to 16 distinct components, and requires a shared
-non-wallet purpose. Returned private bundle bytes are plaintext and must be
-wiped by the caller. Call `destroy()` or `dispose()` to wipe private copies
+order, and limits bundles to 16 distinct components. Mixed non-wallet purposes
+are permitted; `purposes` reports the unique purposes in first-occurrence order
+and `purpose` is either the single purpose or `"mixed"`. Wallet-only views are
+rejected. Returned private bundle bytes are plaintext and must be wiped by the
+caller. Call `destroy()` or `dispose()` to wipe private copies
 retained by the bundle object.
 
 This container does not define a hybrid combiner, transcript binding, signing

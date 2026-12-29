@@ -78,10 +78,20 @@ describe("MajikKey.composeKeypair()", () => {
     );
   });
 
-  it("rejects mixed cryptographic purposes", () => {
-    expect(() =>
-      account.composeKeypair([KeyId.ML_DSA_44, KeyId.ML_KEM_512]),
-    ).toThrow(/same purpose/i);
+  it("supports mixed non-wallet purposes and reports each purpose", () => {
+    const bundle = account.composeKeypair([
+      KeyId.ML_DSA_44,
+      KeyId.ML_KEM_512,
+      KeyId.SLH_DSA_SHA2_128S,
+    ]);
+    expect(bundle.purpose).toBe("mixed");
+    expect(bundle.purposes).toEqual(["signature", "kem"]);
+    expect(bundle.algorithms).toEqual([
+      KeyId.ML_DSA_44,
+      KeyId.ML_KEM_512,
+      KeyId.SLH_DSA_SHA2_128S,
+    ]);
+    bundle.destroy();
   });
 
   it("requires the source account to be unlocked", async () => {

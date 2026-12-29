@@ -136,6 +136,8 @@ const bundle = account.composeKeypair([
 
 bundle.id;         // cmp:pq-ml-dsa-44+pq-slh-dsa-sha2-128s
 bundle.algorithms; // first-occurrence input order
+bundle.purposes;  // e.g. ["signature", "kem"]
+bundle.purpose;   // "signature", "kem", "key-agreement", or "mixed"
 bundle.public;     // MJKC v1 public bundle bytes
 bundle.private;    // MJKC v1 plaintext private bundle bytes
 
@@ -147,8 +149,10 @@ bundle.destroy();  // wipes the bundle's owned private buffers
 ```
 
 All requested keys must already exist as stored keypairs on the account, the
-account must be unlocked, and every component must have the same purpose
-(signature, key agreement, or KEM). Input order is preserved after first-seen
+account must be unlocked. Mixed non-wallet purposes are supported: `purposes`
+lists the unique purposes in first-occurrence order, while `purpose` is the
+single purpose or `"mixed"` when multiple purposes are present. Wallet-key views
+are excluded. Input order is preserved after first-seen
 deduplication. A bundle can contain at most 16 distinct components.
 
 This is a **container of independent keypairs**, not a new cryptographic

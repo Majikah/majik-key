@@ -62,8 +62,8 @@ function hmacSha256(key: Uint8Array, input: Uint8Array): Uint8Array {
 
 /** C2SP deterministic-keygen HMAC_DRBG-SHA-256 request stream. */
 class EcdsaDrbg {
-  #key = new Uint8Array(32);
-  #value = new Uint8Array(32).fill(1);
+  #key: Uint8Array<ArrayBufferLike> = new Uint8Array(32);
+  #value: Uint8Array<ArrayBufferLike> = new Uint8Array(32).fill(1);
   #seed: Uint8Array;
   #personalization: Uint8Array;
   #first = true;

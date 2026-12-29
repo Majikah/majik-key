@@ -59,8 +59,8 @@ function hmacSha256(key: Uint8Array, data: Uint8Array): Uint8Array {
 
 /** HMAC_DRBG-SHA-256 with the C2SP per-request update schedule. */
 class HmacDrbg {
-  #key = new Uint8Array(32);
-  #value = new Uint8Array(32).fill(1);
+  #key: Uint8Array<ArrayBufferLike> = new Uint8Array(32);
+  #value: Uint8Array<ArrayBufferLike> = new Uint8Array(32).fill(1);
   #seed: Uint8Array;
   #personalization: Uint8Array;
   #first = true;

@@ -46,8 +46,10 @@ export interface CompositeKeypair {
   readonly id: string;
   /** Component KeyIds in first-occurrence input order. */
   readonly algorithms: readonly KeyId[];
-  /** Shared registered purpose of all components. */
-  readonly purpose: Exclude<KeyPurpose, "wallet">;
+  /** Registered purposes represented by the component keys, in first-occurrence order. */
+  readonly purposes: readonly Exclude<KeyPurpose, "wallet">[];
+  /** Single purpose, or "mixed" when multiple non-wallet purposes are bundled. */
+  readonly purpose: Exclude<KeyPurpose, "wallet"> | "mixed";
   /** MJKC version 1 public bundle encoding. */
   readonly public: Uint8Array;
   /** MJKC version 1 private bundle encoding. Contains plaintext secrets. */
@@ -132,18 +134,19 @@ function encodeBundle(components: readonly StoredComponent[], kind: number): Uin
 export class MajikCompositeKeypair implements CompositeKeypair {
   readonly id: string;
   readonly algorithms: readonly KeyId[];
-  readonly purpose: Exclude<KeyPurpose, "wallet">;
+  readonly purposes: readonly Exclude<KeyPurpose, "wallet">[];
+  readonly purpose: Exclude<KeyPurpose, "wallet"> | "mixed";
   #components: StoredComponent[];
   #destroyed = false;
 
   /**
    * @param components Unique, already validated keypair components in intended order.
-   * @param purpose Shared registered purpose for every component.
+   * @param purposes Registered non-wallet purposes represented by the components.
    * @internal Prefer MajikKey.composeKeypair() so account presence and unlock state are checked.
    */
   constructor(
     components: readonly CompositeKeyComponentInput[],
-    purpose: Exclude<KeyPurpose, "wallet">,
+    purposes: readonly Exclude<KeyPurpose, "wallet">[],
   ) {
     if (components.length < 2 || components.length > MAX_COMPONENTS) {
       throw new MajikKeyError(
@@ -181,10 +184,26 @@ export class MajikCompositeKeypair implements CompositeKeypair {
       throw new MajikKeyError("Unable to construct composite key bundle", error);
     }
 
+    const validPurposes = new Set<KeyPurpose>(["signature", "key-agreement", "kem"]);
+    if (
+      !Array.isArray(purposes) ||
+      purposes.length === 0 ||
+      purposes.some((purpose) => !validPurposes.has(purpose))
+    ) {
+      for (const component of copied) component.privateKey.fill(0);
+      throw new MajikKeyError("Composite bundle purposes must be non-wallet cryptographic purposes");
+    }
+    const normalizedPurposes = [...new Set(purposes)];
+    if (normalizedPurposes.length === 0) {
+      for (const component of copied) component.privateKey.fill(0);
+      throw new MajikKeyError("Composite bundle requires at least one non-wallet purpose");
+    }
+
     this.#components = copied;
     this.algorithms = Object.freeze(copied.map((component) => component.id));
     this.id = "cmp:" + this.algorithms.map((id) => id.replace(":", "-")).join("+");
-    this.purpose = purpose;
+    this.purposes = Object.freeze(normalizedPurposes);
+    this.purpose = normalizedPurposes.length === 1 ? normalizedPurposes[0]! : "mixed";
     Object.freeze(this);
   }
 

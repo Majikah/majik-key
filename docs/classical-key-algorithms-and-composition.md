@@ -117,7 +117,9 @@ bundle.destroy();
 - The call accepts up to 64 input identifiers before de-duplication.
 - Every component must exist as a stored keypair on the same account.
 - The account must already be unlocked.
-- Components must have the same purpose: signature, key agreement, or KEM.
+- Components must have non-wallet purposes: signature, key agreement, or KEM.
+- Mixed-purpose bundles are allowed. `purposes` reports unique purposes in
+  first-occurrence order; `purpose` is the single purpose or `"mixed"`.
 - Wallet keys, derived views, unsupported keys, and nested native composite
   keys are rejected.
 - The generated cmp identifier is descriptive. It is not a permanent KeyId
