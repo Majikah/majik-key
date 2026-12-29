@@ -39,6 +39,7 @@ import { deriveSeedHkdf, deriveSeedHkdfWithInfo } from "./hkdf-recipe.js";
 import { HDKey } from "@scure/bip32";
 import { MajikKeyError } from "../error.js";
 import { KeyId } from "./key-id.js";
+import { CLASSICAL_KEY_IMPLS } from "./classical-key-impls.js";
 
 /** Raw public/secret byte pair produced by one registered algorithm implementation. */
 export interface DerivedKeypair {
@@ -386,6 +387,7 @@ const KEY_IMPLS_MUTABLE: Partial<Record<KeyId, KeyImpl>> = {
   [KeyId.COMPOSITE_ML_DSA_44_ED25519]: compositeMlDsa44Ed25519Impl,
   [KeyId.COMPOSITE_ML_DSA_65_ED25519]: compositeMlDsa65Ed25519Impl,
   [KeyId.COMPOSITE_ML_DSA_65_ECDSA_P256]: compositeMlDsa65EcdsaP256Impl,
+  ...Object.fromEntries(CLASSICAL_KEY_IMPLS.map((implementation) => [implementation.id, implementation])),
   [KeyId.BTC]: btcImpl,
   [KeyId.ETH]: ethImpl,
   ...Object.fromEntries(HKDF_IMPLS.map((i) => [i.id, i])),

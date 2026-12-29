@@ -63,6 +63,7 @@ A `MajikKey` is an account with public-key registry entries and passphrase-encry
 | `getPublicKey(id)` | Return a detached public-key byte array. |
 | `getPrivateKey(id?)` | Return private-key bytes while unlocked; no-argument overload is legacy X25519 access. |
 | `getKeypair(id)` | Return a live account-backed `MajikKeypair` handle. Private access stops after account lock. |
+| `composeKeypair(ids)` | Package 2–16 unique, existing, same-purpose keypairs in input order as a disposable MJKC bundle. Requires an unlocked account; not a standardized cryptographic composite. |
 | `addKeys(ids, mnemonic, passphrase)` | Add optional/missing keys. Requires original mnemonic, current passphrase, and Argon2id. Existing keys are skipped. |
 | `addKeypair(input, mnemonic, passphrase)` | Add a standalone pair only after verifying its mnemonic provenance and vault authorization. |
 
@@ -113,6 +114,7 @@ See [Installation Guide](./INSTALLATION_GUIDE.md) for usage and optional peer de
 
 - `KeyId`: permanent namespaced identifiers across classic, PQ, and Web3 families. An identifier can be reserved or unsupported.
 - `KeyFamily`: `CLASSIC`, `PQ`, and `WEB3`.
+- `MajikCompositeKeypair` / `CompositeKeypair`: disposable MJKC v1 container for ordered, independent keypairs; it is not an X.509 composite algorithm.
 - `CORE_KEYS`: X25519, Ed25519, ML-KEM-768, and ML-DSA-87.
 - `KEY_ALGORITHMS`: immutable metadata for all known identifiers.
 - `getAlgorithm(id)`: return registry definition or undefined.

@@ -84,6 +84,18 @@ Pass any number of enableable identifiers in `options.keys`. The option is addit
 |---|---|---|---|---|
 | Classic | `classic:x25519` / `X25519` | X25519 | Key agreement | Core |
 | Classic | `classic:ed25519` / `ED25519` | Ed25519 | Signing | Core |
+| Classic | `classic:ed448` / `ED448` | Ed448 | Signing | Stable, optional |
+| Classic | `classic:x448` / `X448` | X448 | Key agreement | Stable, optional |
+| Classic | `classic:ecdsa-p256` / `ECDSA_P256` | ECDSA P-256 (secp256r1) | Signing | Stable, optional |
+| Classic | `classic:ecdsa-p384` / `ECDSA_P384` | ECDSA P-384 (secp384r1) | Signing | Stable, optional |
+| Classic | `classic:ecdsa-p521` / `ECDSA_P521` | ECDSA P-521 (secp521r1) | Signing | Stable, optional |
+| Classic | `classic:ecdsa-secp256k1` / `ECDSA_SECP256K1` | ECDSA secp256k1 | Signing | Experimental; limited PKIX/TLS use |
+| Classic | `classic:ecdsa-brainpool-p256r1` / `ECDSA_BRAINPOOL_P256R1` | ECDSA brainpoolP256r1 | Signing | Experimental |
+| Classic | `classic:ecdsa-brainpool-p384r1` / `ECDSA_BRAINPOOL_P384R1` | ECDSA brainpoolP384r1 | Signing | Experimental |
+| Classic | `classic:ecdsa-brainpool-p512r1` / `ECDSA_BRAINPOOL_P512R1` | ECDSA brainpoolP512r1 | Signing | Experimental |
+| Classic | `classic:rsa-2048` / `RSA_2048` | RSA-2048 (e=65537) | Signing | Experimental |
+| Classic | `classic:rsa-3072` / `RSA_3072` | RSA-3072 (e=65537) | Signing | Experimental |
+| Classic | `classic:rsa-4096` / `RSA_4096` | RSA-4096 (e=65537) | Signing | Experimental |
 | PQ KEM | `pq:ml-kem-512` / `ML_KEM_512` | ML-KEM-512 | Key encapsulation | Stable, optional |
 | PQ KEM | `pq:ml-kem-768` / `ML_KEM_768` | ML-KEM-768 | Key encapsulation | Core |
 | PQ KEM | `pq:ml-kem-1024` / `ML_KEM_1024` | ML-KEM-1024 | Key encapsulation | Stable, optional |
@@ -111,6 +123,46 @@ Pass any number of enableable identifiers in `options.keys`. The option is addit
 | Web3 | `web3:eth` / `ETH` | Ethereum secp256k1 (BIP-32/44) | Wallet | Registry: stable, optional; Web3 API experimental |
 | Web3 | `web3:sol` / `SOL` | Solana Ed25519-derived view | Wallet | Stable derived registry view; Web3 API experimental |
 
+### Compose independent keypairs
+
+Majik Key can package multiple stored keypairs into an ordered, versioned bundle:
+
+```ts
+const bundle = account.composeKeypair([
+  KeyId.ML_DSA_44,
+  KeyId.SLH_DSA_SHA2_128S,
+  KeyId.ML_DSA_44, // duplicates are ignored
+]);
+
+bundle.id;         // cmp:pq-ml-dsa-44+pq-slh-dsa-sha2-128s
+bundle.algorithms; // first-occurrence input order
+bundle.public;     // MJKC v1 public bundle bytes
+bundle.private;    // MJKC v1 plaintext private bundle bytes
+
+const component = bundle.getComponent(KeyId.ML_DSA_44);
+// component.privateKey is a detached plaintext secret copy.
+component.privateKey.fill(0);
+
+bundle.destroy();  // wipes the bundle's owned private buffers
+```
+
+All requested keys must already exist as stored keypairs on the account, the
+account must be unlocked, and every component must have the same purpose
+(signature, key agreement, or KEM). Input order is preserved after first-seen
+deduplication. A bundle can contain at most 16 distinct components.
+
+This is a **container of independent keypairs**, not a new cryptographic
+algorithm, signature combiner, or standardized composite public key. Its
+`cmp:` identifier is descriptive and is not a registered `KeyId`. The
+MJKC bundle bytes are not DER, PKCS#8, SubjectPublicKeyInfo, or an X.509
+certificate representation. A consuming protocol must process its individual
+components and define its own authenticated combination rules.
+
+Native RFC 10073 identities remain separate, dedicated keypairs. Retrieve
+them directly with `getKeypair(KeyId.COMPOSITE_...)`; do not reconstruct or
+alias them from standalone component slots. See
+[Classical algorithms and keypair composition](./docs/classical-key-algorithms-and-composition.md).
+
 ### Known but not enableable
 
 | Key ID | Algorithm | Status | Reason |
@@ -120,6 +172,8 @@ Pass any number of enableable identifiers in `options.keys`. The option is addit
 | `pq:lms` | LMS/HSS | Unsupported | Stateful signing conflicts with mnemonic recovery and multi-device use because one-time signing indices could be reused. |
 
 Falcon Round 3 is **not** FN-DSA or FIPS 206. The identifiers remain distinct. Use `MajikKey.supportedKeys()` as the runtime authority for what the installed version can enable.
+
+RSA and less universally deployed classical curves are marked experimental. RSA uses deterministic seed-derived key generation and PKCS#1 DER key material; its JavaScript BigInt prime-generation path is not constant-time and is not FIPS 140 validated. See the algorithm-specific limitations in the classical-key design document.
 
 ### Example: a broad algorithm selection
 

@@ -1,6 +1,12 @@
 import { x25519 } from "@noble/curves/ed25519.js";
-import { p256 } from "@noble/curves/nist.js";
+import { ed448, x448 } from "@noble/curves/ed448.js";
+import { p256, p384, p521 } from "@noble/curves/nist.js";
 import { secp256k1 } from "@noble/curves/secp256k1.js";
+import {
+  brainpoolP256r1,
+  brainpoolP384r1,
+  brainpoolP512r1,
+} from "@noble/curves/misc.js";
 import * as ed25519 from "@stablelib/ed25519";
 import {
   ml_kem512,
@@ -29,6 +35,8 @@ import { KeyId } from "./key-id.js";
 import type { KeyId as KeyIdType } from "./key-id.js";
 import { enableableKeyIds, getAlgorithm } from "./registry.js";
 import type { MajikKeypairJSONInput } from "./keypair-types.js";
+import { validateRsaKeypair } from "./rsa-keygen.js";
+import { validateRsaPublicKey } from "./rsa-key-material.js";
 
 /**
  * Canonical, registry-validated standalone keypair material.
@@ -42,9 +50,11 @@ export interface ValidatedKeypairMaterial {
 }
 
 interface KeypairAdapter {
-  publicKeyLength: number;
-  privateKeyLength: number;
-  derivePublicKey(privateKey: Uint8Array): Uint8Array;
+  publicKeyLength?: number;
+  privateKeyLength?: number;
+  derivePublicKey?(privateKey: Uint8Array): Uint8Array;
+  validateKeypair?(publicKey: Uint8Array, privateKey: Uint8Array): boolean;
+  validatePublicKey?(publicKey: Uint8Array): boolean;
 }
 
 interface NobleKeypairAlgorithm {
@@ -52,7 +62,7 @@ interface NobleKeypairAlgorithm {
     publicKey?: number;
     secretKey?: number;
   };
-  getPublicKey(secretKey: Uint8Array): Uint8Array;
+  getPublicKey(secretKey: Uint8Array, isCompressed?: boolean): Uint8Array;
 }
 
 const MAX_KEYPAIR_MATERIAL_BYTES = 64 * 1024;
@@ -82,8 +92,11 @@ function ed25519PublicFromSecret(privateKey: Uint8Array): Uint8Array {
   }
 }
 
-function nobleAdapter(algorithm: NobleKeypairAlgorithm): KeypairAdapter {
-  const publicKeyLength = algorithm.lengths.publicKey;
+function nobleAdapter(
+  algorithm: NobleKeypairAlgorithm,
+  options: { readonly publicKeyLength?: number; readonly uncompressed?: boolean } = {},
+): KeypairAdapter {
+  const publicKeyLength = options.publicKeyLength ?? algorithm.lengths.publicKey;
   const privateKeyLength = algorithm.lengths.secretKey;
   if (
     !Number.isInteger(publicKeyLength) ||
@@ -99,7 +112,8 @@ function nobleAdapter(algorithm: NobleKeypairAlgorithm): KeypairAdapter {
   return {
     publicKeyLength,
     privateKeyLength,
-    derivePublicKey: (privateKey) => algorithm.getPublicKey(privateKey),
+    derivePublicKey: (privateKey) =>
+      algorithm.getPublicKey(privateKey, options.uncompressed === true ? false : true),
   };
 }
 
@@ -129,6 +143,30 @@ const pqAlgorithms: Array<[KeyIdType, NobleKeypairAlgorithm]> = [
 const pqAdapters = Object.fromEntries(
   pqAlgorithms.map(([id, algorithm]) => [id, nobleAdapter(algorithm)]),
 ) as Partial<Record<KeyIdType, KeypairAdapter>>;
+
+const classicalAdapters: Partial<Record<KeyIdType, KeypairAdapter>> = {
+  [KeyId.ED448]: nobleAdapter(ed448),
+  [KeyId.X448]: nobleAdapter(x448),
+  [KeyId.ECDSA_P256]: nobleAdapter(p256, { publicKeyLength: 65, uncompressed: true }),
+  [KeyId.ECDSA_P384]: nobleAdapter(p384, { publicKeyLength: 97, uncompressed: true }),
+  [KeyId.ECDSA_P521]: nobleAdapter(p521, { publicKeyLength: 133, uncompressed: true }),
+  [KeyId.ECDSA_SECP256K1]: nobleAdapter(secp256k1, { publicKeyLength: 65, uncompressed: true }),
+  [KeyId.ECDSA_BRAINPOOL_P256R1]: nobleAdapter(brainpoolP256r1, { publicKeyLength: 65, uncompressed: true }),
+  [KeyId.ECDSA_BRAINPOOL_P384R1]: nobleAdapter(brainpoolP384r1, { publicKeyLength: 97, uncompressed: true }),
+  [KeyId.ECDSA_BRAINPOOL_P512R1]: nobleAdapter(brainpoolP512r1, { publicKeyLength: 129, uncompressed: true }),
+  [KeyId.RSA_2048]: {
+    validateKeypair: (publicKey, privateKey) => validateRsaKeypair(publicKey, privateKey, 2048),
+    validatePublicKey: (publicKey) => validateRsaPublicKey(publicKey, 2048),
+  },
+  [KeyId.RSA_3072]: {
+    validateKeypair: (publicKey, privateKey) => validateRsaKeypair(publicKey, privateKey, 3072),
+    validatePublicKey: (publicKey) => validateRsaPublicKey(publicKey, 3072),
+  },
+  [KeyId.RSA_4096]: {
+    validateKeypair: (publicKey, privateKey) => validateRsaKeypair(publicKey, privateKey, 4096),
+    validatePublicKey: (publicKey) => validateRsaPublicKey(publicKey, 4096),
+  },
+};
 
 const ED_ADAPTER: KeypairAdapter = {
   publicKeyLength: 32,
@@ -230,6 +268,7 @@ const ADAPTERS: Partial<Record<KeyIdType, KeypairAdapter>> = {
     privateKeyLength: 32,
     derivePublicKey: (privateKey) => secp256k1.getPublicKey(privateKey),
   },
+  ...classicalAdapters,
   ...pqAdapters,
 };
 
@@ -304,15 +343,25 @@ function validateForId(
 ): boolean {
   const adapter = ADAPTERS[id];
   if (!adapter) return false;
-  if (
-    publicKey.length !== adapter.publicKeyLength ||
-    privateKey.length !== adapter.privateKeyLength
-  ) {
-    return false;
-  }
-
   try {
-    return equalBytes(adapter.derivePublicKey(privateKey), publicKey);
+    if (adapter.validateKeypair) {
+      return adapter.validateKeypair(publicKey, privateKey);
+    }
+    if (
+      adapter.publicKeyLength === undefined ||
+      adapter.privateKeyLength === undefined ||
+      !adapter.derivePublicKey ||
+      publicKey.length !== adapter.publicKeyLength ||
+      privateKey.length !== adapter.privateKeyLength
+    ) {
+      return false;
+    }
+    const derived = adapter.derivePublicKey(privateKey);
+    try {
+      return equalBytes(derived, publicKey);
+    } finally {
+      derived.fill(0);
+    }
   } catch {
     return false;
   }
@@ -409,10 +458,17 @@ export function validatePublicKeyInput(
   }
 
   const publicKey = toBytes(value, "public");
-  if (publicKey.length !== adapter.publicKeyLength) {
+  if (adapter.validatePublicKey) {
+    if (!adapter.validatePublicKey(publicKey)) {
+      publicKey.fill(0);
+      throw new MajikKeyError(`Public key for "${requestedId}" failed algorithm-specific validation`);
+    }
+    return publicKey;
+  }
+  if (adapter.publicKeyLength === undefined || publicKey.length !== adapter.publicKeyLength) {
     publicKey.fill(0);
     throw new MajikKeyError(
-      `Public key for "${requestedId}" must contain exactly ${adapter.publicKeyLength} bytes`,
+      `Public key for "${requestedId}" must contain exactly ${adapter.publicKeyLength ?? "a valid number of"} bytes`,
     );
   }
   return publicKey;

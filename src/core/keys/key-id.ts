@@ -23,6 +23,18 @@ export const KeyId = Object.freeze({
   // ── classic ──
   X25519: "classic:x25519",
   ED25519: "classic:ed25519",
+  ED448: "classic:ed448",
+  X448: "classic:x448",
+  ECDSA_P256: "classic:ecdsa-p256",
+  ECDSA_P384: "classic:ecdsa-p384",
+  ECDSA_P521: "classic:ecdsa-p521",
+  ECDSA_SECP256K1: "classic:ecdsa-secp256k1",
+  ECDSA_BRAINPOOL_P256R1: "classic:ecdsa-brainpool-p256r1",
+  ECDSA_BRAINPOOL_P384R1: "classic:ecdsa-brainpool-p384r1",
+  ECDSA_BRAINPOOL_P512R1: "classic:ecdsa-brainpool-p512r1",
+  RSA_2048: "classic:rsa-2048",
+  RSA_3072: "classic:rsa-3072",
+  RSA_4096: "classic:rsa-4096",
 
   // ── pq: KEM (FIPS 203) ──
   ML_KEM_512: "pq:ml-kem-512",
