@@ -250,11 +250,9 @@ Contributions are welcome. Start with [CONTRIBUTING.md](./CONTRIBUTING.md) for t
 
 Developed by **Josef Elijah Fabian (Zelijah)** | [Majikah Solutions OPC](https://majikah.solutions/about)
 
-**Developer**: [Josef Elijah Fabian](https://github.com/jedlsf)
-
-**GitHub**: [https://github.com/Majikah](https://github.com/Majikah)
-
-**Project Repository**: [https://github.com/Majikah/majik-key](https://github.com/Majikah/majik-key)
+- **Developer**: [Josef Elijah Fabian](https://github.com/jedlsf)
+- **GitHub**: [https://github.com/Majikah](https://github.com/Majikah)
+- **Project Repository**: [https://github.com/Majikah/majik-key](https://github.com/Majikah/majik-key)
 
 ---
 
