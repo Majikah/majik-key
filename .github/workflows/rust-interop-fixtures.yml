@@ -32,6 +32,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: typescript-rust-interop-fixtures
-          path: .interop-fixtures/*
+          path: interop-fixtures/*
           if-no-files-found: error
           retention-days: 3

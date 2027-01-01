@@ -5,7 +5,7 @@ import { KeyId, MajikKey } from "../../src/majik-key.js";
 const MNEMONIC =
   "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
 const PASSPHRASE = "CrossLanguageInterop2027Passphrase!";
-const OUTPUT_DIR = ".interop-fixtures";
+const OUTPUT_DIR = "interop-fixtures";
 
 const NEW_PROFILES = [
   KeyId.ED448,
