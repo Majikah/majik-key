@@ -1,4 +1,5 @@
 import { mkdirSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { KeyId, MajikKey } from "../../src/majik-key.js";
 
@@ -51,7 +52,8 @@ describe("Rust 1.6.0 interoperability fixture export", () => {
       const publicBundle = bundle.public;
       const privateBundle = bundle.private;
       writeFileSync(`${OUTPUT_DIR}/ts-mjkc-public.bin`, publicBundle);
-      writeFileSync(`${OUTPUT_DIR}/ts-mjkc-private.bin`, privateBundle);
+      const privateDigest = createHash("sha256").update(privateBundle).digest("hex");
+      writeFileSync(`${OUTPUT_DIR}/ts-mjkc-private.sha256`, `${privateDigest}\n`);
       publicBundle.fill(0);
       privateBundle.fill(0);
       bundle.destroy();
