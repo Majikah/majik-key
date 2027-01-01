@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { KeyId, MajikKey } from "../../src/majik-key.js";
@@ -25,6 +25,36 @@ const NEW_PROFILES = [
   KeyId.COMPOSITE_ML_DSA_65_ED25519,
   KeyId.COMPOSITE_ML_DSA_65_ECDSA_P256,
 ] as const;
+
+
+async function assertRustAccount(account: MajikKey): Promise<void> {
+  expect(account.isUnlocked).toBe(false);
+  await account.unlock(PASSPHRASE);
+
+  for (const id of [
+    ...NEW_PROFILES,
+    KeyId.ML_DSA_44,
+    KeyId.ML_KEM_512,
+  ]) {
+    expect(account.getPublicKey(id).byteLength).toBeGreaterThan(0);
+  }
+
+  const bundle = account.composeKeypair([KeyId.ML_DSA_44, KeyId.ML_KEM_512]);
+  const publicFixture = readFileSync(
+    new URL("../fixtures/interop/rust-mjkc-public.bin", import.meta.url),
+  );
+  expect(Buffer.from(bundle.public)).toEqual(publicFixture);
+
+  const privateDigest = createHash("sha256")
+    .update(bundle.private)
+    .digest("hex");
+  const expectedDigest = readFileSync(
+    new URL("../fixtures/interop/rust-mjkc-private.sha256", import.meta.url),
+    "utf8",
+  ).trim();
+  expect(privateDigest).toBe(expectedDigest);
+  bundle.destroy();
+}
 
 describe("Rust 1.6.0 interoperability fixture export", () => {
   it(
@@ -74,4 +104,22 @@ describe("Rust 1.6.0 interoperability fixture export", () => {
     },
     360_000,
   );
+
+  it("imports Rust 1.6.0 account JSON and validates Rust MJKC v1 output", async () => {
+    const json = readFileSync(
+      new URL("../fixtures/interop/rust-account.json", import.meta.url),
+      "utf8",
+    );
+    const account = MajikKey.fromJSON(json);
+    await assertRustAccount(account);
+  });
+
+  it("imports Rust 1.6.0 MJKKEY v1 and validates Rust MJKC v1 output", async () => {
+    const bytes = readFileSync(
+      new URL("../fixtures/interop/rust-account.mjkkey", import.meta.url),
+    );
+    const account = await MajikKey.fromMJKKEY(new Uint8Array(bytes));
+    await assertRustAccount(account);
+  });
+
 });
